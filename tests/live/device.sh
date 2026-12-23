@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Installs the release APK on a running emulator and signs up through the real UI.
-set -uo pipefail
+set -o pipefail
 report=""; failed=0
+trap 'echo "::notice title=Android report::$report"' EXIT
 note() { report+="$1%0A"; echo "$1"; }
 screen() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null; }
 wait_for() { for _ in $(seq 30); do screen | grep -q "$1" && return 0; sleep 2; done; return 1; }
@@ -13,6 +14,7 @@ tap() { # centre of the last node whose text or description matches
 }
 field() { # centre of the nth text field
   local b; b=$(screen | tr '>' '\n' | grep 'class="android.widget.EditText"' | sed -n "$1p" | grep -oE 'bounds="[^"]+"' | grep -oE '[0-9]+' | tr '\n' ' ')
+  [ -n "$b" ] || { note "FAIL  text field $1 not found"; failed=1; return; }
   set -- $b; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 1
 }
 adb install -r "$1" && note "PASS  installs" || { note "FAIL  installs"; failed=1; }
@@ -41,5 +43,4 @@ adb exec-out screencap -p > device-5-end.png
 crash=$(adb logcat -d | grep -E 'FATAL EXCEPTION|Capacitor/Console.*E ' | head -5)
 [ -z "$crash" ] && note "PASS  no crashes" || { note "FAIL  crash: $crash"; failed=1; }
 [ $failed = 0 ] || note "Screen text: $(screen | grep -oE '(text|content-desc)="[^"]+"' | head -40 | tr '\n' ' ')"
-echo "::notice title=Android report::$report"
 exit $failed

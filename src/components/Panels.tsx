@@ -139,11 +139,16 @@ function Settings({ notify, prefs, setPrefs, email }: Common & { prefs: Prefs; s
   }, []);
   const saveName = async () => {
     const next = name.trim();
-    if (next === saved) return;
+    if (!edited.current || next === saved) return;
     if (await attempt(notify, async () => ok(await supabase.from('profiles').upsert({ user_id: await userId(), display_name: next || null }).select()))) setSaved(next);
   };
+  // Saved while typing, and at once if the sheet closes first.
+  const latest = useRef(saveName);
+  latest.current = saveName;
+  useEffect(() => { const timer = setTimeout(() => void latest.current(), 600); return () => clearTimeout(timer); }, [name]);
+  useEffect(() => () => void latest.current(), []);
   return <div className="fields">
-    <label>Your name<input value={name} maxLength={100} autoComplete="name" onChange={(e) => { edited.current = true; setName(e.target.value); }} onBlur={saveName} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
+    <label>Your name<input value={name} maxLength={100} autoComplete="name" onChange={(e) => { edited.current = true; setName(e.target.value); }} /></label>
     <label>How Muxi talks<select value={prefs.personality ?? 'balanced'} onChange={(e) => setPrefs({ personality: e.target.value })}>{Object.entries(PERSONALITIES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
     <label>Voice<select value={prefs.voice ?? 'Aoede'} onChange={(e) => setPrefs({ voice: e.target.value })}>{VOICES.map((v) => <option key={v}>{v}</option>)}</select></label>
     <label className="switch">Use memory in chats<input type="checkbox" role="switch" checked={prefs.memoryEnabled !== false} onChange={(e) => setPrefs({ memoryEnabled: e.target.checked })} /></label>
