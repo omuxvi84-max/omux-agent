@@ -38,6 +38,26 @@ cp .env.example .env
 
 PostgreSQL (SQLAlchemy/Alembic) and Redis (cache, Celery broker and result backend) will be declared under `infrastructure/docker/` for local development. Run migrations through Alembic before starting the API or workers once those components exist.
 
+## Backend foundation
+
+The backend lives in `backend/` and uses **uv** as its single Python package manager (`requires-python = ">=3.12"`). From `backend/`:
+
+```bash
+uv sync --group dev
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+Quality checks:
+
+```bash
+uv run python -m compileall -q app tests
+uv run pytest
+uv run ruff check .
+uv run ruff format --check .
+```
+
+Settings are loaded from environment variables and the repository-root `.env`; see `.env.example` for supported keys. No PostgreSQL or Redis connection is opened until those integrations are implemented.
+
 ## Verification for this step
 
 ```bash

@@ -1,0 +1,154 @@
+"""Centralized, environment-based configuration for the OMUX Agent backend."""
+
+from __future__ import annotations
+
+import re
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+from urllib.parse import ParseResult, quote_plus, urlparse
+
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+ROOT_ENV_FILE = REPO_ROOT / ".env"
+
+Environment = Literal["local", "development", "staging", "production", "test"]
+LOG_LEVELS = frozenset({"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"})
+POSTGRES_SCHEMES = frozenset({"postgresql", "postgresql+psycopg", "postgresql+asyncpg"})
+REDIS_SCHEMES = frozenset({"redis", "rediss"})
+API_VERSION_PATTERN = re.compile(r"^v[1-9]\d*$")
+
+
+def _masked_url(parsed: ParseResult) -> str:
+    """Render a URL with its password replaced by a fixed mask."""
+    user = parsed.username or "***"
+    port = f":{parsed.port}" if parsed.port else ""
+    return f"{parsed.scheme}://{user}:***@{parsed.hostname}{port}{parsed.path}"
+
+
+class Settings(BaseSettings):
+    """Validated application settings sourced from the environment and repo-root .env.
+
+    Credential-bearing values use ``SecretStr`` so they cannot be printed or serialized
+    accidentally. Environment variables always take precedence over the .env file.
+    """
+
+    model_config = SettingsConfigDict(
+        env_file=str(ROOT_ENV_FILE),
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    app_name: str = Field(default="omux-agent", min_length=1)
+    environment: Environment = "local"
+    debug: bool = False
+    api_host: str = Field(default="0.0.0.0", min_length=1)
+    api_port: int = Field(default=8000, ge=1, le=65535)
+    api_version: str = Field(default="v1")
+    api_root_path: str = ""
+    log_level: str = "INFO"
+
+    # PostgreSQL: DATABASE_URL optionally overrides the structured connection fields.
+    # No connection is opened by this configuration object.
+    database_url: SecretStr | None = None
+    postgres_host: str = Field(default="localhost", min_length=1)
+    postgres_port: int = Field(default=5432, ge=1, le=65535)
+    postgres_db: str = Field(default="omux_agent", min_length=1)
+    postgres_user: str = Field(default="omux", min_length=1)
+    postgres_password: SecretStr = Field(default_factory=lambda: SecretStr(""))
+
+    # Redis: cache and Celery broker/result backend (not connected in this step).
+    redis_url: SecretStr = Field(default_factory=lambda: SecretStr("redis://localhost:6379/0"))
+
+    @field_validator("api_version")
+    @classmethod
+    def validate_api_version(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if not API_VERSION_PATTERN.match(normalized):
+            raise ValueError("API_VERSION must look like 'v1', 'v2', etc.")
+        return normalized
+
+    @field_validator("log_level")
+    @classmethod
+    def validate_log_level(cls, value: str) -> str:
+        normalized = value.strip().upper()
+        if normalized not in LOG_LEVELS:
+            raise ValueError(f"LOG_LEVEL must be one of: {', '.join(sorted(LOG_LEVELS))}")
+        return normalized
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def normalize_database_url(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("database_url")
+    @classmethod
+    def validate_database_url(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
+        parsed = urlparse(value.get_secret_value())
+        if parsed.scheme not in POSTGRES_SCHEMES or not parsed.hostname:
+            raise ValueError("DATABASE_URL must be a postgresql:// (or postgresql+psycopg://) URL")
+        return value
+
+    @field_validator("redis_url")
+    @classmethod
+    def validate_redis_url(cls, value: SecretStr) -> SecretStr:
+        parsed = urlparse(value.get_secret_value())
+        if parsed.scheme not in REDIS_SCHEMES or not parsed.hostname:
+            raise ValueError("REDIS_URL must be a redis:// or rediss:// URL")
+        return value
+
+    @model_validator(mode="after")
+    def validate_environment_requirements(self) -> Settings:
+        if self.environment == "production":
+            if self.debug:
+                raise ValueError("DEBUG must be false in production")
+            if self.database_url is None and not self.postgres_password.get_secret_value():
+                raise ValueError("Database credentials must be configured in production")
+            if self.redis_url.get_secret_value().startswith("redis://"):
+                raise ValueError("REDIS_URL must use TLS (rediss://) in production")
+        return self
+
+    @property
+    def api_prefix(self) -> str:
+        """Versioned API prefix, e.g. ``/api/v1``."""
+        return f"/api/{self.api_version}"
+
+    @property
+    def database_dsn(self) -> SecretStr:
+        """Constructed PostgreSQL DSN; callers must not log its value."""
+        if self.database_url is not None:
+            return self.database_url
+        user = quote_plus(self.postgres_user)
+        password = quote_plus(self.postgres_password.get_secret_value())
+        return SecretStr(
+            f"postgresql+psycopg://{user}:{password}@{self.postgres_host}:"
+            f"{self.postgres_port}/{self.postgres_db}"
+        )
+
+    @property
+    def database_display_url(self) -> str:
+        """Credential-masked PostgreSQL endpoint safe for diagnostics and logs."""
+        if self.database_url is not None:
+            return _masked_url(urlparse(self.database_url.get_secret_value()))
+        return (
+            f"postgresql+psycopg://{self.postgres_user}:***@"
+            f"{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        )
+
+    @property
+    def redis_display_url(self) -> str:
+        """Credential-masked Redis endpoint safe for diagnostics and logs."""
+        return _masked_url(urlparse(self.redis_url.get_secret_value()))
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return validated settings, loading configuration once per process."""
+    return Settings()

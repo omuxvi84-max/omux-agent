@@ -7,6 +7,14 @@ Planned contents:
 - WebSocket connection lifecycle, message envelopes, and event types
 - Versioning and backward-compatibility policy
 
-Source-of-truth contract definitions belong in `packages/api-contracts`; keep this documentation synchronized with them. No endpoints or contracts are defined in Phase 1, Step 1.
+Source-of-truth contract definitions belong in `packages/api-contracts`; keep this documentation synchronized with them. ## Implemented in the backend foundation
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/` | Basic service information (`name`, `environment`, `api_version`, `api_prefix`, `status`) |
+| `GET` | `/api/v1/health` | Liveness (`status`, `name`, `environment`, `api_version`, `timestamp`) |
+| `GET` | `/api/v1/health/ready` | Startup (`startup_complete`) and dependency integration state (`dependencies`), `503` before startup completes |
+
+Error responses use a consistent envelope: `{"error": {"code": "...", "message": "..."}, "path": "..."}`. Credential-like values are never echoed in responses.
 
 See [Architecture overview](../architecture/overview.md) for the approved communication stack (FastAPI + WebSockets).

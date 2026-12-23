@@ -1,0 +1,105 @@
+"""Tests for centralized configuration and validation."""
+
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+
+from app.core.config import Settings
+from tests.conftest import make_settings
+
+
+def test_defaults_are_safe_and_valid() -> None:
+    settings = make_settings()
+    assert settings.app_name == "omux-agent"
+    assert settings.environment == "local"
+    assert settings.debug is False
+    assert settings.api_host == "0.0.0.0"
+    assert settings.api_port == 8000
+    assert settings.api_version == "v1"
+    assert settings.api_prefix == "/api/v1"
+    assert settings.log_level == "INFO"
+
+
+def test_environment_variables_override_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_NAME", "omux-custom")
+    monkeypatch.setenv("ENVIRONMENT", "staging")
+    monkeypatch.setenv("API_PORT", "9000")
+    monkeypatch.setenv("API_VERSION", "V2")
+    monkeypatch.setenv("LOG_LEVEL", "warning")
+
+    settings = Settings(_env_file=None)
+    assert settings.app_name == "omux-custom"
+    assert settings.environment == "staging"
+    assert settings.api_port == 9000
+    assert settings.api_version == "v2"
+    assert settings.api_prefix == "/api/v2"
+    assert settings.log_level == "WARNING"
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({"api_port": 0}, "api_port"),
+        ({"api_port": 65536}, "api_port"),
+        ({"postgres_port": 70000}, "postgres_port"),
+        ({"environment": "prod"}, "environment"),
+        ({"log_level": "VERBOSE"}, "log_level"),
+        ({"api_version": "1"}, "api_version"),
+        ({"database_url": "mysql://user:pass@localhost/db"}, "database_url"),
+        ({"redis_url": "http://localhost:6379"}, "redis_url"),
+    ],
+)
+def test_invalid_configuration_fails_at_startup(
+    overrides: dict[str, object], expected: str
+) -> None:
+    with pytest.raises(ValidationError, match=expected):
+        make_settings(**overrides)
+
+
+def test_production_rejects_debug_weak_credentials_and_insecure_redis() -> None:
+    with pytest.raises(ValidationError, match="DEBUG must be false"):
+        make_settings(environment="production", debug=True, postgres_password="strong")
+
+    with pytest.raises(ValidationError, match="Database credentials"):
+        make_settings(environment="production")
+
+    with pytest.raises(ValidationError, match="TLS"):
+        make_settings(environment="production", postgres_password="strong")
+
+    valid = make_settings(
+        environment="production",
+        postgres_password="strong",
+        redis_url="rediss://cache.example.com:6380/0",
+    )
+    assert valid.environment == "production"
+
+
+def test_database_dsn_construction_and_credential_masking() -> None:
+    settings = make_settings(
+        postgres_user="omux",
+        postgres_password="s3cr3t:p@ss",
+        postgres_host="db.internal",
+        redis_url="rediss://:redis-secret@cache.internal:6380/0",
+    )
+    assert "s3cr3t%3Ap%40ss" in settings.database_dsn.get_secret_value()
+    assert "s3cr3t" not in settings.database_display_url
+    assert "p@ss" not in settings.database_display_url
+    assert "s3cr3t" not in repr(settings)
+    assert "s3cr3t" not in str(settings.postgres_password)
+    assert "redis-secret" not in settings.redis_display_url
+    assert "redis-secret" not in repr(settings)
+
+
+def test_explicit_database_url_is_valid_and_masked() -> None:
+    dsn = "postgresql+psycopg://omux:super-secret@db.internal:5432/omux_agent"
+    settings = make_settings(database_url=dsn)
+    assert settings.database_dsn.get_secret_value() == dsn
+    assert "super-secret" not in settings.database_display_url
+    assert "super-secret" not in repr(settings)
+
+
+def test_empty_database_url_is_treated_as_unset() -> None:
+    settings = make_settings(database_url="")
+    assert settings.database_url is None
+    assert settings.database_dsn.get_secret_value().startswith("postgresql+psycopg://")
