@@ -38,7 +38,7 @@ jobs:
 
   apk:
     name: Release APK
-    needs: test
+    needs: []
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:

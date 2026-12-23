@@ -68,7 +68,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'propose_memory',
-      description: 'Propose saving a durable fact or preference about the user. It is saved only if they approve. Use when they ask you to remember something.',
+      description: 'Show the user a card with a Remember button for one fact. Call this straight away, once per fact, whenever they ask you to remember something. Never ask for permission in text instead; the card does that. Do not use it for anything they did not ask you to remember.',
       parameters: { type: 'object', properties: { content: { type: 'string', description: 'The fact, one sentence.' } }, required: ['content'] },
     },
   },
@@ -420,7 +420,7 @@ async function runTool(ctx: Ctx, name: string, raw: string, sources: Source[]): 
       const content = clip(args.content, 2000);
       if (!content) throw new Error('Nothing to remember');
       await db(ctx, 'approvals', 'POST', { user_id: ctx.userId, tool_id: 'save_memory', input: { content }, summary: content, risk: 'low' });
-      return { result: 'Shown to the user for approval. It is NOT saved yet; tell them to approve it below.', note: note('awaiting_approval', 'Asked to remember something') };
+      return { result: 'The card is on screen. The fact is NOT saved until they tap Remember. Say that in one short sentence. Do not ask them to reply yes.', note: note('awaiting_approval', 'Asked to remember something') };
     }
     if (name === 'create_task') {
       const title = clip(args.title, 300);
@@ -535,7 +535,13 @@ async function chat(req: Request, ctx: Ctx): Promise<Response> {
               used = await generate(convo, round === MAX_ROUNDS - 1 ? [] : tools, think, only, onText, abort.signal);
               if (!used.calls.length) break;
               convo.push({ role: 'assistant', content: used.text || null, tool_calls: used.calls });
+              const asked = notes.some((n) => n.status === 'awaiting_approval');
               for (const call of used.calls) {
+                // Some models repeat the request after seeing the result; one card is enough.
+                if (asked && call.function.name === 'propose_memory') {
+                  convo.push({ role: 'tool', tool_call_id: call.id, content: 'The card is already on screen. Finish your reply.' });
+                  continue;
+                }
                 const { result, note } = await runTool(ctx, call.function.name, call.function.arguments, sources);
                 notes.push(note);
                 send({ type: 'tool', ...note });

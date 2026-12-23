@@ -126,12 +126,14 @@ const VOICES = ['Aoede', 'Kore', 'Puck', 'Charon'];
 function Settings({ notify, prefs, setPrefs, email }: Common & { prefs: Prefs; setPrefs: (p: Prefs) => void; email: string }) {
   const [name, setName] = useState('');
   const [saved, setSaved] = useState('');
+  const edited = useRef(false);
   const [typed, setTyped] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   useEffect(() => {
     void (async () => {
       const { data } = await supabase.from('profiles').select('display_name').eq('user_id', await userId()).maybeSingle();
-      setName(data?.display_name ?? '');
+      // A slow reply must not wipe what the user has already typed.
+      if (!edited.current) setName(data?.display_name ?? '');
       setSaved(data?.display_name ?? '');
     })().catch(() => {});
   }, []);
@@ -141,7 +143,7 @@ function Settings({ notify, prefs, setPrefs, email }: Common & { prefs: Prefs; s
     if (await attempt(notify, async () => ok(await supabase.from('profiles').upsert({ user_id: await userId(), display_name: next || null }).select()))) setSaved(next);
   };
   return <div className="fields">
-    <label>Your name<input value={name} maxLength={100} autoComplete="name" onChange={(e) => setName(e.target.value)} onBlur={saveName} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
+    <label>Your name<input value={name} maxLength={100} autoComplete="name" onChange={(e) => { edited.current = true; setName(e.target.value); }} onBlur={saveName} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
     <label>How Muxi talks<select value={prefs.personality ?? 'balanced'} onChange={(e) => setPrefs({ personality: e.target.value })}>{Object.entries(PERSONALITIES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
     <label>Voice<select value={prefs.voice ?? 'Aoede'} onChange={(e) => setPrefs({ voice: e.target.value })}>{VOICES.map((v) => <option key={v}>{v}</option>)}</select></label>
     <label className="switch">Use memory in chats<input type="checkbox" role="switch" checked={prefs.memoryEnabled !== false} onChange={(e) => setPrefs({ memoryEnabled: e.target.checked })} /></label>
