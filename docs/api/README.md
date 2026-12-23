@@ -41,6 +41,19 @@ Protected routes verify Supabase JWT signature (JWKS, with optional HS256 fallba
 
 Provider errors map to `400` (unsupported capability / unknown model), `429` (provider rate limit), or `502` (provider auth/unavailable/all failed) without exposing internal provider details or keys.
 
+### Core agent runtime (`/api/v1/agent`)
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/agent/capabilities` | Yes | Declared capabilities (`converse`, `plan`, `clarify`) and hard limitations |
+| `POST` | `/api/v1/agent/conversations` | Yes | Create a user-scoped conversation |
+| `GET` | `/api/v1/agent/conversations` | Yes | List caller's conversations ordered by last activity |
+| `GET` | `/api/v1/agent/conversations/{id}/messages` | Yes | Read caller's messages for a conversation (`404` if not owned) |
+| `POST` | `/api/v1/agent/run` | Yes | Plan, execute, and persist one agent turn via configured providers |
+| `GET` | `/api/v1/agent/tasks/{id}` | Yes | Read caller's task status (`404` if not owned) |
+
+`/api/v1/agent/run` returns `conversation_id`, `task_id`, `status` (`completed`, `needs_clarification`, `partial`), `content`, `clarification_question`, `steps`, `provider`, `model`, and `fallbacks_used`. Provider failures persist a `failed` task and return `502 provider_failure` with a sanitized message. Unsupported capabilities are blocked with an explicit notice; no external actions are executed.
+
 Error responses use a consistent envelope: `{"error": {"code": "...", "message": "..."}, "path": "..."}`. Credential-like values are never echoed in responses.
 
 See [Architecture overview](../architecture/overview.md) for the approved communication stack (FastAPI + WebSockets).

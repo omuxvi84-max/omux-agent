@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.schemas import ErrorDetail, ErrorResponse
+from app.assistant.agent.runtime import AgentRuntimeError
 from app.assistant.providers.errors import (
     AllProvidersFailedError,
     NoAvailableModelError,
@@ -98,6 +99,11 @@ def register_exception_handlers(app: FastAPI) -> None:
             extra={"code": exc.code, "provider": exc.provider, "status": status_code},
         )
         return _json_error(request, status_code, exc.code, exc.message)
+
+    @app.exception_handler(AgentRuntimeError)
+    async def agent_runtime_error_handler(request: Request, exc: AgentRuntimeError) -> JSONResponse:
+        logger.error("agent_runtime_error", extra={"code": exc.code, "path": request.url.path})
+        return _json_error(request, 502, exc.code, exc.message)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:

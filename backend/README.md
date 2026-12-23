@@ -75,8 +75,19 @@ uv run ruff format --check .
 
 `/api/v1/ai/complete` is a direct provider call, not agent reasoning. Set provider API keys via environment/secrets to enable models; token totals are provider-reported (null when omitted).
 
+### Core agent endpoints
+
+| Method | Path | Auth required | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/agent/capabilities` | Yes | Declared internal capabilities and hard limitations |
+| `POST` | `/api/v1/agent/conversations` | Yes | Create a conversation |
+| `GET` | `/api/v1/agent/conversations` | Yes | List own conversations |
+| `GET` | `/api/v1/agent/conversations/{id}/messages` | Yes | List own messages for a conversation |
+| `POST` | `/api/v1/agent/run` | Yes | Run one planned agent turn with persisted task and events |
+| `GET` | `/api/v1/agent/tasks/{id}` | Yes | Inspect own task status |
+
 Configuration is read from environment variables and the repository-root `.env` (template: `../.env.example`). Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` (publishable key), and supply the Supabase PostgreSQL DSN/password via environment or secret manager. Never commit credentials or use service-role keys in client-facing code; see [Security principles](../docs/security/principles.md).
 
 ## Not implemented yet
 
-AI provider integrations, agent reasoning, long-term memory, voice, autonomous tool execution, authentication, domain database models/migrations, and client UIs are deferred to their respective steps.
+Long-term/semantic memory, voice streaming, external tools, approval-gated autonomous actions, and Android clients are deferred to later phases.

@@ -50,8 +50,8 @@ CONFIG_ENV_KEYS = (
 
 def make_sqlite_database() -> Database:
     """Create an in-memory SQLAlchemy database with Supabase-managed tables mapped."""
+    from app.database import models  # noqa: F401
     from app.database.base import Base
-    from app.database.models import AuditLog, ModelUsage, Profile  # noqa: F401
 
     database = Database("sqlite+pysqlite:///:memory:")
     Base.metadata.create_all(bind=database.engine)
