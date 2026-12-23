@@ -2,7 +2,7 @@
 
 OMUX Agent is a multi-platform agent system being built by the Omux VI engineering team. This repository is the single monorepo for all client applications, backend services, workers, shared packages, infrastructure definitions, and documentation.
 
-> **Status: Phase 1, Step 1 — Foundation.** Only repository structure, documentation, and configuration templates exist at this stage. No application code, dependencies, authentication, AI models, voice, database schemas, screens, dashboards, or autonomous execution are implemented yet.
+> **Status: Phase 6 live.** The web console at `https://omux-agent.vercel.app` is wired to the live Supabase Edge Function `chat` gateway (`VITE_API_BASE_URL`), using the existing Edge Function secrets for model and integration providers. It exposes durable memory, tasks, read-only research skills, user-triggered workflows, and human-approved action staging. The Python FastAPI backend (Phases 1–5) is implemented and tested locally but is not deployed; voice streaming and outbound delivery integrations are not enabled, and high-impact actions are never executed autonomously.
 
 ## Approved technology direction
 

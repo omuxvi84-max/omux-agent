@@ -1,17 +1,19 @@
 # Development setup
 
-## Current state (Phase 1, Step 1)
+## Current state (Phase 6 live)
 
-This step establishes the monorepo layout, documentation, and configuration templates. **No application dependencies, runtimes, or services are installed or started here.** The instructions below describe how contributors will set up the project as components are introduced in later steps.
+The root Vite web console is deployed to `https://omux-agent.vercel.app` and wired to the
+live Supabase Edge Function `chat` gateway. The Python FastAPI backend and Celery workers are
+implemented and covered by local tests; local Docker/PostgreSQL/Redis are unavailable in
+this environment, so live backend readiness, online Alembic upgrades, and broker execution
+remain unverified. Do not run backend Alembic migrations against the Supabase project.
 
-## Prerequisites (planned)
+## Prerequisites
 
 - Git and GitHub access to `yasiminjamu-lgtm/omux-agent`
-- Python 3 (with `venv`) for `backend/` and `workers/`
-- Node.js and a package manager for `apps/web/` and `packages/`
-- JDK and Android SDK for `apps/android/`
-- Docker and Docker Compose for local PostgreSQL and Redis
-- Alembic, Celery, FastAPI, SQLAlchemy, and Redis clients — declared when their components are implemented
+- Python 3.11+ (with `venv`) for `backend/` and `workers/`; local verification used 3.11.2 with `pip install -e ".[dev]"` in `backend/.venv` (`uv` was not available)
+- Node.js 20+ and npm for the root Vite console
+- Docker and Docker Compose for local PostgreSQL and Redis (when available)
 
 ## Initial repository checkout
 
@@ -84,19 +86,19 @@ Provider keys are injected via environment/secrets (see `.env.example`); provide
 
 Settings are loaded from environment variables and the repository-root `.env`; see `.env.example` for supported keys. `/api/v1/health/ready` reports the live state of PostgreSQL and Redis rather than assuming availability; `/api/v1/auth/health` reports GoTrue availability.
 
-## Verification for this step
+## Verification
 
 ```bash
-# Verify tracking and working tree
-git status --short
-git ls-files
+# Backend checks (from backend/)
+.venv/bin/python -m pytest -q
+.venv/bin/python -m compileall -q app tests ../workers/task_worker/main.py ../workers/scheduler/main.py
+.venv/bin/ruff check . && .venv/bin/ruff format --check .
 
-# Verify required foundation files are present
-for f in README.md .gitignore .env.example \
-  docs/architecture/overview.md docs/development/setup.md \
-  docs/development/conventions.md docs/security/principles.md; do
-  test -f "$f" || echo "MISSING: $f"
-done
+# Web console checks (from the repository root)
+npm install --no-audit --no-fund
+npm run build
 ```
 
-Each directory in the monorepo contains a `README.md` describing its intended contents so the full structure is tracked by Git.
+The live web console requires `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and
+`VITE_API_BASE_URL` (the Supabase Edge Function base URL) in Vercel. Provider credentials
+live in Supabase Edge Function secrets and are never sent to the browser.

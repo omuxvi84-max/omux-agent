@@ -99,6 +99,7 @@ export default function App() {
     const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
     if (!anonKey) { setRunError("VITE_SUPABASE_ANON_KEY is missing from this deployment."); return; }
     setSending(true); setRunError(null); setStreamText(""); setChips([]);
+    let activeConversationId = selectedId;
     try {
       await streamChat({
         baseUrl: apiBaseUrl, anonKey, accessToken: session.access_token,
@@ -106,7 +107,7 @@ export default function App() {
         onEvent: (evt) => {
           if (evt.type === "ready") {
             const id = evt.conversationId ?? evt.conversation_id;
-            if (id) setSelectedId(id);
+            if (id) { activeConversationId = id; setSelectedId(id); }
           } else if (evt.type === "delta") {
             setStreamText((p) => p + (evt.delta ?? evt.text ?? ""));
           } else if (evt.type === "tool") {
@@ -118,10 +119,10 @@ export default function App() {
       });
       setDraft("");
       await loadAccount(user);
-      await loadMessages(user, selectedId);
+      await loadMessages(user, activeConversationId);
     } catch (err) {
       setRunError(err instanceof Error ? err.message : "The agent could not complete this reply.");
-      await loadMessages(user, selectedId);
+      await loadMessages(user, activeConversationId);
     } finally { setSending(false); setStreamText(""); setChips([]); }
   }
 
@@ -201,7 +202,7 @@ export default function App() {
               <button className="ghost full" onClick={() => setSelectedId(null)}>+ New conversation</button>
               <ul className="convo-list">{conversations.map((c) => (
                 <li key={c.id}><button className={selectedId === c.id ? "convo active" : "convo"} onClick={() => setSelectedId(c.id)}>
-                  <span>{c.title}</span><span className="small">{new Date(c.last_message_at).toLocaleString()}</span>
+                  <span>{c.title}</span><span className="small">{c.last_message_at ? new Date(c.last_message_at).toLocaleString() : ""}</span>
                 </button></li>
               ))}</ul>
               {conversations.length === 0 ? <p className="muted small">No conversations yet. Start one below.</p> : null}
