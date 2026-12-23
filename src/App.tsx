@@ -132,7 +132,7 @@ export default function App() {
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [memories, setMemories] = useState<Memory[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [drawer, setDrawer] = useState<null | "menu" | "about" | "plus">(null);
+  const [drawer, setDrawer] = useState<null | "menu" | "about" | "plus" | "auth">(null);
   const [drawerTab, setDrawerTab] = useState<"chats" | "approvals" | "memories">("chats");
   const [notice, setNotice] = useState<string | null>(null);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -217,7 +217,12 @@ export default function App() {
       setNotice("Voice streaming is not enabled. Type a message to chat.");
       return;
     }
-    if (!user || !apiBaseUrl || !supabase || !session) return;
+    if (!user) {
+      setNotice("Sign in to chat with the live agent.");
+      setDrawer("auth");
+      return;
+    }
+    if (!apiBaseUrl || !supabase || !session) return;
     const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
     if (!anonKey) { setRunError("VITE_SUPABASE_ANON_KEY is missing from this deployment."); return; }
     setNotice(null);
@@ -323,48 +328,17 @@ export default function App() {
           </div>
         ) : authLoading ? (
           <div className="center-screen"><LogoMark /></div>
-        ) : !user ? (
-          <main className="auth-screen">
-            <div className="auth-logo"><LogoMark size={40} /></div>
-            <h1 className="serif-title">{authMode === "signin" ? "Welcome back" : "Good Morning"}</h1>
-            <form className="auth-form" onSubmit={handleAuth}>
-              <input
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="How can I help you today?"
-              />
-              <input
-                type="password"
-                required
-                minLength={8}
-                autoComplete={authMode === "signin" ? "current-password" : "new-password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password (at least 8 characters)"
-              />
-              {authError ? <p className="error-text">{authError}</p> : null}
-              <button type="submit" className="dark-pill" disabled={authPending}>
-                {authPending ? "One moment…" : authMode === "signin" ? "Continue" : "Create account"}
-              </button>
-            </form>
-            <button type="button" className="text-link" onClick={() => { setAuthMode(authMode === "signin" ? "signup" : "signin"); setAuthError(null); }}>
-              {authMode === "signin" ? "New here? Create an account" : "Already have an account? Sign in"}
-            </button>
-          </main>
         ) : (
           <>
             <header className="app-header">
-              <button type="button" className="icon-button" aria-label="Menu" onClick={() => openMenu()}>
+              <button type="button" className="icon-button" aria-label="Menu" onClick={() => user ? openMenu() : setDrawer("auth")}>
                 <MenuIcon />
               </button>
               <div className="plan-pill">
                 <span>Free plan · </span>
-                <button type="button" className="upgrade-link" onClick={() => setDrawer("about")}>Upgrade</button>
+                <button type="button" className="upgrade-link" onClick={() => user ? setDrawer("about") : setDrawer("auth")}>Upgrade</button>
               </div>
-              <button type="button" className="icon-button" aria-label="Assistant capabilities" onClick={() => setDrawer("about")}>
+              <button type="button" className="icon-button" aria-label="Assistant capabilities" onClick={() => user ? setDrawer("about") : setDrawer("auth")}>
                 <BotIcon />
               </button>
             </header>
@@ -379,7 +353,7 @@ export default function App() {
               {messages.length === 0 && !streamText && chips.length === 0 ? (
                 <div className="empty-screen">
                   <LogoMark size={44} />
-                  <h1 className="serif-title">{greeting()}, {firstName(user)}</h1>
+                  <h1 className="serif-title">{user ? `${greeting()}, ${firstName(user)}` : "Good Morning, Mithila"}</h1>
                 </div>
               ) : (
                 <div className="messages">
@@ -442,7 +416,7 @@ export default function App() {
                   aria-label="Message"
                 />
                 <div className="composer-actions">
-                  <button type="button" className="composer-icon" aria-label="Quick actions" onClick={() => setDrawer("plus")}>
+                  <button type="button" className="composer-icon" aria-label="Quick actions" onClick={() => user ? setDrawer("plus") : setDrawer("auth")}>
                     <PlusIcon />
                   </button>
                   <label className="model-picker">
@@ -468,7 +442,38 @@ export default function App() {
                     <button type="button" className="sheet-close" onClick={() => setDrawer(null)} aria-label="Close">×</button>
                   </div>
 
-                  {drawer === "about" ? (
+                  {drawer === "auth" ? (
+                    <div className="sheet-body">
+                      <h2 className="sheet-title">{authMode === "signin" ? "Welcome back" : "Good Morning"}</h2>
+                      <p className="sheet-muted">Sign in to chat with the live agent. Conversations are private to your account.</p>
+                      <form className="auth-form" onSubmit={handleAuth}>
+                        <input
+                          type="email"
+                          required
+                          autoComplete="email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="How can I help you today?"
+                        />
+                        <input
+                          type="password"
+                          required
+                          minLength={8}
+                          autoComplete={authMode === "signin" ? "current-password" : "new-password"}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="Password (at least 8 characters)"
+                        />
+                        {authError ? <p className="error-text">{authError}</p> : null}
+                        <button type="submit" className="dark-pill" disabled={authPending}>
+                          {authPending ? "One moment…" : authMode === "signin" ? "Continue" : "Create account"}
+                        </button>
+                      </form>
+                      <button type="button" className="text-link" onClick={() => { setAuthMode(authMode === "signin" ? "signup" : "signin"); setAuthError(null); }}>
+                        {authMode === "signin" ? "New here? Create an account" : "Already have an account? Sign in"}
+                      </button>
+                    </div>
+                  ) : drawer === "about" ? (
                     <div className="sheet-body">
                       <h2 className="sheet-title">{active ? active.title : "OMUX Agent"}</h2>
                       <p className="sheet-muted">{gatewayReady ? "Live gateway connected" : "Gateway not configured"}</p>
