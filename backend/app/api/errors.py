@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.schemas import ErrorDetail, ErrorResponse
+from app.auth.errors import SupabaseAuthError
 
 logger = logging.getLogger(__name__)
 
@@ -28,12 +29,22 @@ STATUS_CODES = {
 }
 
 
-def _json_error(request: Request, status_code: int, code: str, message: str) -> JSONResponse:
+def _json_error(
+    request: Request,
+    status_code: int,
+    code: str,
+    message: str,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
     body = ErrorResponse(
         error=ErrorDetail(code=code, message=message),
         path=request.url.path,
     )
-    return JSONResponse(status_code=status_code, content=body.model_dump(mode="json"))
+    return JSONResponse(
+        status_code=status_code,
+        content=body.model_dump(mode="json"),
+        headers=headers,
+    )
 
 
 def register_exception_handlers(app: FastAPI) -> None:
@@ -42,7 +53,14 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(StarletteHTTPException)
     async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         code = STATUS_CODES.get(exc.status_code, f"http_{exc.status_code}")
-        return _json_error(request, exc.status_code, code, str(exc.detail))
+        return _json_error(request, exc.status_code, code, str(exc.detail), exc.headers)
+
+    @app.exception_handler(SupabaseAuthError)
+    async def supabase_auth_error_handler(request: Request, exc: SupabaseAuthError) -> JSONResponse:
+        logger.warning(
+            "supabase_auth_error", extra={"status": exc.status_code, "reason": exc.message}
+        )
+        return _json_error(request, exc.status_code, "supabase_auth_error", exc.message)
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(

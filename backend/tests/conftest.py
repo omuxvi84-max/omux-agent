@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
+from app.database.session import Database
 from app.main import create_app
 
 CONFIG_ENV_KEYS = (
@@ -29,7 +30,23 @@ CONFIG_ENV_KEYS = (
     "REDIS_URL",
     "CELERY_BROKER_URL",
     "CELERY_RESULT_BACKEND",
+    "SUPABASE_URL",
+    "SUPABASE_ANON_KEY",
+    "SUPABASE_JWT_SECRET",
+    "SUPABASE_JWKS_URL",
+    "SUPABASE_JWT_AUDIENCE",
+    "SUPABASE_AUTH_TIMEOUT",
 )
+
+
+def make_sqlite_database() -> Database:
+    """Create an in-memory SQLAlchemy database with Supabase-managed tables mapped."""
+    from app.database.base import Base
+    from app.database.models import AuditLog, Profile  # noqa: F401
+
+    database = Database("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(bind=database.engine)
+    return database
 
 
 def make_settings(**overrides: object) -> Settings:

@@ -3,7 +3,9 @@
 ## Approved direction and current implementation
 
 - **PostgreSQL** is the system of record, accessed via **SQLAlchemy 2.0** (`backend/app/database/session.py`). `Database` owns the engine and session factory, exposes `check_health()` (lightweight `SELECT 1`, returns `False` instead of raising on failure), and `dispose()` on shutdown. `get_session` is the FastAPI request-scoped session dependency.
-- **Alembic** manages schema history (`backend/alembic/`). The URL is built at runtime from validated `Settings` (never stored in `alembic.ini`). Revision `0001_baseline` initializes version tracking only; no domain tables exist yet.
+- **Supabase project `omux-ai`** (`cfqztbkcjmvrainaxgrn`, PostgreSQL 17 in `eu-west-1`) is the live database and **source of truth for schema**. It has 7 deployed Supabase migrations and 23 public tables (including `profiles`, `audit_logs`, `security_events`, `user_devices`), plus `handle_new_user()` / `handle_auth_user_created()` triggers that create profiles on signup. Direct SQLAlchemy connections require SSL (`sslmode=require`).
+- `backend/app/database/models.py` maps existing Supabase tables (`profiles`, `audit_logs`) without creating or altering them. Do not recreate Supabase-owned tables in backend migrations.
+- **Alembic** (`backend/alembic/`) is retained for local Docker Postgres development only; its URL is built at runtime from validated `Settings` (never stored in `alembic.ini`). Revision `0001_baseline` initializes version tracking only. Do not run backend Alembic migrations against the Supabase project.
 - **Redis** provides caching and the Celery broker/result backend (`backend/app/core/redis.py`). The client uses bounded connect/socket timeouts and a non-raising `check_health()` via `PING`.
 - **Celery** (`backend/app/core/celery.py`) provides the shared app for `workers/task_worker` and `workers/scheduler`, with JSON serialization and the baseline `omux.health.ping` task.
 - Local development services are declared in `infrastructure/docker/docker-compose.yml`.

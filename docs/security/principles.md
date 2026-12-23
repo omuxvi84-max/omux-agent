@@ -1,6 +1,6 @@
 # Security principles
 
-These principles guide the project as implementation begins. No authentication, authorization, or cryptographic features are implemented in Phase 1, Step 1.
+These principles guide the project as implementation begins. Phase 3 implements Supabase JWT authentication and user isolation; provider integration, autonomous tool execution, and approval workflows remain for later steps.
 
 ## Secrets and configuration
 
@@ -19,7 +19,8 @@ These principles guide the project as implementation begins. No authentication, 
 
 - Terminate external traffic over TLS; never expose PostgreSQL or Redis directly to the public internet.
 - Validate and bound all external inputs at API and WebSocket boundaries using shared schemas.
-- Enforce authentication and authorization on every protected HTTP and WebSocket operation before accessing data.
+- Enforce authentication and authorization on every protected HTTP and WebSocket operation before accessing data. Implemented via `app.auth.dependencies.get_current_user` (Supabase JWT verified against JWKS or HS256 secret, with strict issuer, audience `authenticated`, expiry, UUID `sub`, and `role == "authenticated"` checks; `service_role`/`anon` tokens are rejected).
+- GoTrue signup/sign-in/refresh calls use only the publishable anon key; service-role keys are never used in backend request paths. All database reads/writes for user data are scoped by the verified `sub` (e.g. `profiles.user_id`), and auth actions append sanitized entries to `public.audit_logs`.
 - Encode authorization checks in the backend and workers, not only in clients.
 - Treat Celery task payloads as untrusted input; validate and limit their size and scope.
 

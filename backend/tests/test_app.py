@@ -5,6 +5,8 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.auth.jwks import SupabaseTokenVerifier
+from app.auth.supabase_client import SupabaseAuthClient
 from app.core.redis import RedisClient
 from app.database.session import Database
 from app.main import create_app
@@ -31,14 +33,21 @@ def test_lifecycle_initializes_and_releases_infrastructure() -> None:
     with TestClient(app):
         assert isinstance(app.state.database, Database)
         assert isinstance(app.state.redis, RedisClient)
+        assert isinstance(app.state.supabase_auth, SupabaseAuthClient)
+        assert isinstance(app.state.token_verifier, SupabaseTokenVerifier)
         assert app.state.started_at is not None
         started_at = app.state.started_at
         released: list[str] = []
+
+        async def close_auth() -> None:
+            released.append("supabase_auth")
+
         app.state.database.dispose = lambda: released.append("database")
         app.state.redis.close = lambda: released.append("redis")
+        app.state.supabase_auth.aclose = close_auth
 
     assert app.state.started_at == started_at
-    assert released == ["redis", "database"]
+    assert released == ["supabase_auth", "redis", "database"]
 
 
 def test_not_found_returns_consistent_error_envelope(client: TestClient) -> None:

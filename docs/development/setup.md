@@ -68,7 +68,17 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-Settings are loaded from environment variables and the repository-root `.env`; see `.env.example` for supported keys. `/api/v1/health/ready` reports the live state of PostgreSQL and Redis rather than assuming availability.
+### Supabase wiring
+
+The existing Supabase project `omux-ai` (`SUPABASE_URL` in `.env.example`) provides Auth (GoTrue) and PostgreSQL. Configure via environment/secrets:
+
+- `SUPABASE_URL` (public project URL) and `SUPABASE_ANON_KEY` (publishable key) for GoTrue signup/sign-in/refresh.
+- `SUPABASE_JWT_SECRET` only if the project issues HS256 tokens; otherwise asymmetric tokens are verified against the JWKS endpoint derived from `SUPABASE_URL`.
+- PostgreSQL connection via `DATABASE_URL` or `POSTGRES_*` with the Supabase database password injected from secrets (SQLAlchemy connects with `sslmode=require`).
+
+Do not run backend Alembic migrations against Supabase; its migrations are managed by the Supabase project.
+
+Settings are loaded from environment variables and the repository-root `.env`; see `.env.example` for supported keys. `/api/v1/health/ready` reports the live state of PostgreSQL and Redis rather than assuming availability; `/api/v1/auth/health` reports GoTrue availability.
 
 ## Verification for this step
 

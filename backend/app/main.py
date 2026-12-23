@@ -12,6 +12,8 @@ from fastapi import FastAPI, Request
 from app.api.errors import register_exception_handlers
 from app.api.router import api_router
 from app.api.schemas import ServiceInfo
+from app.auth.jwks import SupabaseTokenVerifier
+from app.auth.supabase_client import SupabaseAuthClient
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.core.redis import RedisClient
@@ -26,8 +28,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = app.state.settings
     database = Database(settings.database_dsn.get_secret_value())
     redis_client = RedisClient(settings.redis_url.get_secret_value())
+    supabase_auth = SupabaseAuthClient(
+        base_url=settings.supabase_url,
+        anon_key=settings.supabase_anon_key,
+        timeout=settings.supabase_auth_timeout,
+    )
     app.state.database = database
     app.state.redis = redis_client
+    app.state.supabase_auth = supabase_auth
+    app.state.token_verifier = SupabaseTokenVerifier(
+        jwks_url=settings.supabase_jwks_url_resolved,
+        jwt_secret=(
+            settings.supabase_jwt_secret.get_secret_value()
+            if settings.supabase_jwt_secret
+            else None
+        ),
+        issuer=settings.supabase_issuer,
+        audience=settings.supabase_jwt_audience,
+    )
     app.state.started_at = datetime.now(UTC)
     logger.info(
         "application_startup",
@@ -39,11 +57,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             "redis": settings.redis_display_url,
             "celery_broker": settings.celery_broker_display_url,
             "celery_result_backend": settings.celery_result_display_url,
+            "supabase_url": settings.supabase_url,
         },
     )
     try:
         yield
     finally:
+        await supabase_auth.aclose()
         redis_client.close()
         database.dispose()
         logger.info("application_shutdown", extra={"service": settings.app_name})

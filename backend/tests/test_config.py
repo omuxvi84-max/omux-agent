@@ -60,26 +60,35 @@ def test_invalid_configuration_fails_at_startup(
 
 
 def test_production_rejects_debug_weak_credentials_and_insecure_redis() -> None:
-    with pytest.raises(ValidationError, match="DEBUG must be false"):
-        make_settings(environment="production", debug=True, postgres_password="strong")
-
-    with pytest.raises(ValidationError, match="Database credentials"):
-        make_settings(environment="production")
-
     tls_urls = {
         "redis_url": "rediss://cache.example.com:6380/0",
         "celery_broker_url": "rediss://cache.example.com:6380/1",
         "celery_result_backend": "rediss://cache.example.com:6380/2",
     }
+    production_defaults = {
+        **tls_urls,
+        "postgres_password": "strong",
+        "supabase_url": "https://omux.supabase.co",
+        "supabase_anon_key": "public-anon-key",
+    }
+    with pytest.raises(ValidationError, match="DEBUG must be false"):
+        make_settings(environment="production", debug=True, **production_defaults)
+
+    weak_db = {k: v for k, v in production_defaults.items() if k != "postgres_password"}
+    with pytest.raises(ValidationError, match="Database credentials"):
+        make_settings(environment="production", **weak_db)
+
     for field in tls_urls:
         with pytest.raises(ValidationError, match="TLS"):
             make_settings(
                 environment="production",
-                postgres_password="strong",
-                **{**tls_urls, field: tls_urls[field].replace("rediss://", "redis://")},
+                **{
+                    **production_defaults,
+                    field: tls_urls[field].replace("rediss://", "redis://"),
+                },
             )
 
-    valid = make_settings(environment="production", postgres_password="strong", **tls_urls)
+    valid = make_settings(environment="production", **production_defaults)
     assert valid.environment == "production"
 
 
@@ -124,3 +133,44 @@ def test_empty_database_url_is_treated_as_unset() -> None:
     settings = make_settings(database_url="")
     assert settings.database_url is None
     assert settings.database_dsn.get_secret_value().startswith("postgresql+psycopg://")
+
+
+def test_supabase_url_derives_issuer_and_jwks_endpoint() -> None:
+    settings = make_settings(supabase_url="https://omux.supabase.co/")
+    assert settings.supabase_url == "https://omux.supabase.co"
+    assert settings.supabase_issuer == "https://omux.supabase.co/auth/v1"
+    assert (
+        settings.supabase_jwks_url_resolved
+        == "https://omux.supabase.co/auth/v1/.well-known/jwks.json"
+    )
+    assert settings.supabase_jwt_audience == "authenticated"
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://omux.supabase.co", "ftp://omux.supabase.co", "not-a-url"],
+)
+def test_invalid_supabase_urls_are_rejected(url: str) -> None:
+    with pytest.raises(ValidationError):
+        make_settings(supabase_url=url)
+
+
+def test_production_requires_supabase_url_and_anon_key() -> None:
+    tls_urls = {
+        "redis_url": "rediss://cache.example.com:6380/0",
+        "celery_broker_url": "rediss://cache.example.com:6380/1",
+        "celery_result_backend": "rediss://cache.example.com:6380/2",
+        "postgres_password": "strong",
+    }
+    with pytest.raises(ValidationError, match="SUPABASE_URL"):
+        make_settings(environment="production", **tls_urls)
+    with pytest.raises(ValidationError, match="SUPABASE_ANON_KEY"):
+        make_settings(environment="production", supabase_url="https://omux.supabase.co", **tls_urls)
+    valid = make_settings(
+        environment="production",
+        supabase_url="https://omux.supabase.co",
+        supabase_anon_key="public-anon-key",
+        **tls_urls,
+    )
+    assert valid.supabase_anon_key is not None
+    assert valid.supabase_anon_key.get_secret_value() == "public-anon-key"

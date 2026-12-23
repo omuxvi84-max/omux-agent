@@ -73,6 +73,14 @@ class Settings(BaseSettings):
         default_factory=lambda: SecretStr("redis://localhost:6379/2")
     )
 
+    # Supabase project (public URL; keys supplied via environment, never committed).
+    supabase_url: str = ""
+    supabase_anon_key: SecretStr | None = None
+    supabase_jwt_secret: SecretStr | None = None
+    supabase_jwks_url: str | None = None
+    supabase_jwt_audience: str = Field(default="authenticated", min_length=1)
+    supabase_auth_timeout: float = Field(default=5.0, gt=0, le=30)
+
     @field_validator("api_version")
     @classmethod
     def validate_api_version(cls, value: str) -> str:
@@ -114,9 +122,27 @@ class Settings(BaseSettings):
             raise ValueError("Redis URLs must use redis:// or rediss:// with a hostname")
         return value
 
+    @field_validator("supabase_url", "supabase_jwks_url")
+    @classmethod
+    def validate_supabase_urls(cls, value: str | None) -> str | None:
+        if not value:
+            return value
+        normalized = value.strip().rstrip("/")
+        parsed = urlparse(normalized)
+        local_http = parsed.hostname in {"localhost", "127.0.0.1"}
+        if parsed.scheme not in {"https", "http"} or not parsed.hostname:
+            raise ValueError("Supabase URLs must be valid http(s) URLs")
+        if parsed.scheme == "http" and not local_http:
+            raise ValueError("Supabase URLs must use https outside localhost")
+        return normalized
+
     @model_validator(mode="after")
     def validate_environment_requirements(self) -> Settings:
         if self.environment == "production":
+            if not self.supabase_url:
+                raise ValueError("SUPABASE_URL must be configured in production")
+            if self.supabase_anon_key is None:
+                raise ValueError("SUPABASE_ANON_KEY must be configured in production")
             if self.debug:
                 raise ValueError("DEBUG must be false in production")
             if self.database_url is None and not self.postgres_password.get_secret_value():
@@ -171,6 +197,18 @@ class Settings(BaseSettings):
     def celery_result_display_url(self) -> str:
         """Credential-masked Celery result backend endpoint safe for diagnostics and logs."""
         return mask_secret_url(self.celery_result_backend)
+
+    @property
+    def supabase_issuer(self) -> str | None:
+        """Expected JWT issuer for the configured Supabase Auth project."""
+        return f"{self.supabase_url}/auth/v1" if self.supabase_url else None
+
+    @property
+    def supabase_jwks_url_resolved(self) -> str | None:
+        """JWKS endpoint from explicit config or derived from SUPABASE_URL."""
+        if self.supabase_jwks_url:
+            return self.supabase_jwks_url
+        return f"{self.supabase_url}/auth/v1/.well-known/jwks.json" if self.supabase_url else None
 
 
 @lru_cache(maxsize=1)

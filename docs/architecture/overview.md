@@ -60,6 +60,7 @@ Decisions are recorded here in brief; significant future choices should be appen
 - **ADR-003 — Environment-based configuration:** All environment-specific values come from environment variables (template in `.env.example`), keeping secrets out of source control.
 - **ADR-004 — Contract-first shared packages:** `api-contracts`, `shared-schemas`, and `sdk` centralize interface definitions so clients and server evolve together.
 - **ADR-005 — Truthful dependency readiness:** `/api/v1/health/ready` performs live PostgreSQL (`SELECT 1`) and Redis (`PING`) checks and distinguishes startup state from dependency health; readiness never reports a dependency as healthy without a successful check, and infrastructure failures do not prevent liveness.
+- **ADR-006 — Supabase Auth and schema ownership:** The existing `omux-ai` Supabase project owns GoTrue authentication and PostgreSQL schema/migrations (7 deployed migrations, 23 public tables, `profiles` creation triggers). The FastAPI backend verifies Supabase access tokens, calls GoTrue with the publishable key, and maps existing tables via SQLAlchemy without defining competing user tables or backend-authoritative migrations.
 
 ## Non-goals for Step 1
 
