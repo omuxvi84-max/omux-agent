@@ -1,0 +1,56 @@
+# Development setup
+
+## Current state (Phase 1, Step 1)
+
+This step establishes the monorepo layout, documentation, and configuration templates. **No application dependencies, runtimes, or services are installed or started here.** The instructions below describe how contributors will set up the project as components are introduced in later steps.
+
+## Prerequisites (planned)
+
+- Git and GitHub access to `yasiminjamu-lgtm/omux-agent`
+- Python 3 (with `venv`) for `backend/` and `workers/`
+- Node.js and a package manager for `apps/web/` and `packages/`
+- JDK and Android SDK for `apps/android/`
+- Docker and Docker Compose for local PostgreSQL and Redis
+- Alembic, Celery, FastAPI, SQLAlchemy, and Redis clients — declared when their components are implemented
+
+## Initial repository checkout
+
+```bash
+git clone https://github.com/yasiminjamu-lgtm/omux-agent.git
+cd omux-agent
+git checkout main
+git pull origin main
+```
+
+`main` is the primary development branch. Create a feature branch for each change; see [Conventions](conventions.md).
+
+## Environment configuration
+
+```bash
+cp .env.example .env
+```
+
+- `.env` is ignored by Git; `.env.example` is the only committed template.
+- Replace `CHANGE_ME` placeholders locally with non-secret development values.
+- Never commit real credentials, tokens, keys, or connection strings. See [Security principles](../security/principles.md).
+
+## Local services (planned)
+
+PostgreSQL (SQLAlchemy/Alembic) and Redis (cache, Celery broker and result backend) will be declared under `infrastructure/docker/` for local development. Run migrations through Alembic before starting the API or workers once those components exist.
+
+## Verification for this step
+
+```bash
+# Verify tracking and working tree
+git status --short
+git ls-files
+
+# Verify required foundation files are present
+for f in README.md .gitignore .env.example \
+  docs/architecture/overview.md docs/development/setup.md \
+  docs/development/conventions.md docs/security/principles.md; do
+  test -f "$f" || echo "MISSING: $f"
+done
+```
+
+Each directory in the monorepo contains a `README.md` describing its intended contents so the full structure is tracked by Git.

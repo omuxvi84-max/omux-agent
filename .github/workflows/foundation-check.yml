@@ -1,0 +1,58 @@
+name: Foundation check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-structure:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify monorepo foundation
+        run: |
+          set -euo pipefail
+          required=(
+            README.md
+            .gitignore
+            .env.example
+            apps/android/README.md
+            apps/web/README.md
+            backend/README.md
+            workers/task_worker/README.md
+            workers/scheduler/README.md
+            packages/api-contracts/README.md
+            packages/shared-schemas/README.md
+            packages/sdk/README.md
+            infrastructure/docker/README.md
+            infrastructure/deployment/README.md
+            infrastructure/monitoring/README.md
+            docs/architecture/overview.md
+            docs/api/README.md
+            docs/security/principles.md
+            docs/database/README.md
+            docs/development/setup.md
+            docs/development/conventions.md
+            scripts/README.md
+          )
+          for path in "${required[@]}"; do
+            test -f "$path" || { echo "Missing required foundation file: $path"; exit 1; }
+          done
+          echo "Foundation structure verified."
+
+      - name: Check for committed environment secrets
+        run: |
+          set -euo pipefail
+          env_files=$(git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v -E '(^|/)\.env\.example$' || true)
+          if [ -n "$env_files" ]; then
+            echo "Committing environment secret files is not allowed:"
+            echo "$env_files"
+            exit 1
+          fi
+          echo "No committed .env secret files."
