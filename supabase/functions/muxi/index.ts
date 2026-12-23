@@ -85,6 +85,8 @@ const TOOLS = [
     function: { name: 'list_tasks', description: "Read the user's task list.", parameters: { type: 'object', properties: {} } },
   },
 ];
+// Models offer to save things nobody asked them to, so the tool exists only when the user asks.
+const ASKS_TO_REMEMBER = /remember|memor|forget|keep in mind|note (that|this|down)|save (this|that|my)|kumbuk|iwal/i;
 const SEARCH_TOOL = {
   type: 'function',
   function: {
@@ -529,7 +531,8 @@ async function chat(req: Request, ctx: Ctx): Promise<Response> {
             used = await generateFromFiles(system, history, think, onText, abort.signal);
           } else {
             const convo: Json[] = [{ role: 'system', content: system }, ...history.map((m) => ({ role: m.role, content: m.content }))];
-            const tools = body.search === true ? [...TOOLS, SEARCH_TOOL] : TOOLS;
+            const mayRemember = ASKS_TO_REMEMBER.test(userMessage.content);
+            const tools = [...TOOLS.filter((t) => mayRemember || t.function.name !== 'propose_memory'), ...(body.search === true ? [SEARCH_TOOL] : [])];
             const only = ORDER.includes(body.provider) ? (body.provider as Provider) : undefined;
             for (let round = 0; round < MAX_ROUNDS; round++) {
               used = await generate(convo, round === MAX_ROUNDS - 1 ? [] : tools, think, only, onText, abort.signal);

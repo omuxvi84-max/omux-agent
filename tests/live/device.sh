@@ -19,6 +19,10 @@ wait_for() {
   done
   return 1
 }
+shot() { # also shown on the run page, as a small image in base64
+  adb exec-out screencap -p > "device-$1.png"
+  echo "::notice title=shot-$1::$(convert "device-$1.png" -resize 270x -quality 45 jpg:- | base64 -w0)"
+}
 check() { if wait_for "$2"; then note "PASS  $1"; else note "FAIL  $1. On screen: $(screen | grep -oE '(text|content-desc)="[^"]+"' | head -12 | tr '\n' ' ')"; failed=1; fi; }
 tap() { # centre of the last node whose text or description matches
   local b; b=$(screen | tr '>' '\n' | grep -E "(text|content-desc)=\"$1\"" | tail -1 | grep -oE 'bounds="[^"]+"' | grep -oE '[0-9]+' | tr '\n' ' ')
@@ -38,28 +42,29 @@ adb install -r "$1" && note "PASS  installs" || { note "FAIL  installs"; failed=
 adb logcat -c
 adb shell am start -W -n com.omuxvi.muxi/.MainActivity
 check "opens to the sign-in screen" 'Welcome back'
-adb exec-out screencap -p > device-1-signin.png
+shot 1-signin
 tap 'Create an account'
 # In pieces: long input is dropped when the emulator is busy.
 field 1; for part in muxi-ci-device- "$(date +%s)" @ omuxvi .com; do adb shell input text "$part"; sleep 2; done
 field 2; adb shell input text "Pw$(openssl rand -hex 10)"
-adb exec-out screencap -p > device-2-keyboard.png
+shot 2-keyboard
 adb shell input keyevent 66
 check "signs up against the real backend" 'How can I help'
 [ $failed = 0 ] || exit 1
-adb exec-out screencap -p > device-3-home.png
+shot 3-home
 tap 'Talk to Muxi'
 check "asks for the microphone" 'record audio'
 tap 'While using the app'
 check "live voice connects" 'Listening\|Speaking\|Microphone'
-adb exec-out screencap -p > device-4-voice.png
+shot 4-voice
 adb shell input keyevent 4
-check "back closes voice" 'Message Muxi'
+check "back closes voice" 'Attach files'
 tap 'Open menu'; tap 'Settings'; tap 'Delete account'
 field 2; adb shell input text DELETE; adb shell input keyevent 66
 check "account deleted" 'Welcome back'
-adb exec-out screencap -p > device-5-end.png
+shot 5-end
 crash=$(adb logcat -d | grep -E 'FATAL EXCEPTION|Capacitor/Console.*E ' | head -5)
 [ -z "$crash" ] && note "PASS  no crashes" || { note "FAIL  crash: $crash"; failed=1; }
+[ $failed = 0 ] || note "Log: $(adb logcat -d | grep -iE 'Capacitor|chromium|AudioRecord|omuxvi' | tail -60 | cut -c1-260 | sed 's/%/%25/g' | tr '\n' '~' | sed 's/~/%0A/g')"
 [ $failed = 0 ] || note "Screen text: $(screen | grep -oE '(text|content-desc)="[^"]+"' | head -40 | tr '\n' ' ')"
 exit $failed
