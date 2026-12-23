@@ -128,8 +128,8 @@ await group('Live voice', async () => {
   await page.waitForSelector('.orb.listening', { timeout: 20_000 });
   check('voice connects and listens', true);
   if (process.env.SPEECH_WAV) {
-    await page.waitForFunction(() => /lilongwe/i.test(document.querySelector('.captions .muxi')?.textContent ?? ''), null, { timeout: 40_000 });
-    check('Muxi answers a spoken question', true, (await page.locator('.captions').innerText()).replace(/\s+/g, ' '));
+    const heard = await page.waitForFunction(() => /lilongwe/i.test(document.querySelector('.captions .muxi')?.textContent ?? ''), null, { timeout: 40_000 }).then(() => true, () => false);
+    check('Muxi answers a spoken question', heard, `${await page.locator('.voice .state').innerText()} | ${await page.locator('.captions').innerText()}`.replace(/\s+/g, ' '));
     await page.waitForSelector('.orb.listening', { timeout: 30_000 });
   }
   await page.screenshot({ path: 'ui-voice.png' });
@@ -145,7 +145,6 @@ await group('Leaving', async () => {
   await page.fill('input[type=email]', email);
   await page.fill('input[type=password]', password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.waitForSelector('text=How can I help you today?, text=Message', { timeout: 100 }).catch(() => {});
   await page.waitForSelector('.composer', { timeout: 20_000 });
   check('sign out and back in', true);
 });

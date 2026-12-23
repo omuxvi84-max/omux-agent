@@ -26,12 +26,10 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: Backend, end to end
-        run: npm run test:live
+        run: SPEECH_WAV="$RUNNER_TEMP/speech.wav" npm run test:live
       - name: App, end to end
         if: success() || failure()
         run: |
-          sudo apt-get install -y -qq espeak-ng >/dev/null
-          espeak-ng -m -s 140 -w "$RUNNER_TEMP/speech.wav" '<speak><break time="9s"/>Hello Muxi. What is the capital city of Malawi?<break time="60s"/></speak>'
           npx vite preview >/dev/null 2>&1 &
           npx --yes wait-on -t 20000 http://localhost:4173
           SPEECH_WAV="$RUNNER_TEMP/speech.wav" npm run test:ui
@@ -45,7 +43,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21, cache: gradle }
       - run: npm ci
       - run: npm run android:sync

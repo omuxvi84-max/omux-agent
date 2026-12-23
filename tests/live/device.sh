@@ -4,9 +4,9 @@ set -o pipefail
 report=""; failed=0
 trap 'echo "::notice title=Android report::$report"' EXIT
 note() { report+="$1%0A"; echo "$1"; }
-screen() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null; }
-wait_for() { for _ in $(seq 30); do screen | grep -q "$1" && return 0; sleep 2; done; return 1; }
-check() { if wait_for "$2"; then note "PASS  $1"; else note "FAIL  $1"; failed=1; fi; }
+screen() { adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null || true; }
+wait_for() { for _ in $(seq 40); do screen | grep -q "$1" && return 0; sleep 2; done; return 1; }
+check() { if wait_for "$2"; then note "PASS  $1"; else note "FAIL  $1. On screen: $(screen | grep -oE '(text|content-desc)="[^"]+"' | head -12 | tr '\n' ' ')"; failed=1; fi; }
 tap() { # centre of the last node whose text or description matches
   local b; b=$(screen | tr '>' '\n' | grep -E "(text|content-desc)=\"$1\"" | tail -1 | grep -oE 'bounds="[^"]+"' | grep -oE '[0-9]+' | tr '\n' ' ')
   [ -n "$b" ] || { note "FAIL  could not find $1"; failed=1; return; }
@@ -17,6 +17,10 @@ field() { # centre of the nth text field
   [ -n "$b" ] || { note "FAIL  text field $1 not found"; failed=1; return; }
   set -- $b; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 1
 }
+# A freshly booted emulator is slow; "isn't responding" dialogs would cover the app.
+adb wait-for-device
+adb shell settings put global hide_error_dialogs 1
+sleep 20
 adb install -r "$1" && note "PASS  installs" || { note "FAIL  installs"; failed=1; }
 adb logcat -c
 adb shell am start -W -n com.omuxvi.muxi/.MainActivity

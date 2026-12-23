@@ -1,5 +1,6 @@
 // End-to-end checks against the real Supabase project and AI providers.
 // Creates two throwaway accounts and deletes them through the app's own endpoint.
+import { writeFileSync } from 'node:fs';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { GATEWAY_URL, SUPABASE_ANON_KEY, SUPABASE_URL } from '../../src/lib/config';
 import { check, finish, group, say } from './report';
@@ -42,6 +43,18 @@ function toMic(pcm24: Int16Array): Int16Array {
   const out = new Int16Array(Math.floor((pcm24.length * 2) / 3));
   for (let i = 0; i < out.length; i++) out[i] = pcm24[Math.floor(i * 1.5)];
   return out;
+}
+
+// Six seconds of silence, the question, then silence: the microphone for the app test.
+function wav(pcm: Int16Array): Buffer {
+  const rate = 24_000;
+  const all = new Int16Array(rate * 60 + pcm.length);
+  all.set(pcm, rate * 6);
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0); head.writeUInt32LE(36 + all.byteLength, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28);
+  head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(all.byteLength, 40);
+  return Buffer.concat([head, Buffer.from(all.buffer)]);
 }
 
 async function liveSession(call: (p: string, m: string, b?: Row) => Promise<Response>) {
@@ -163,11 +176,12 @@ try {
   await group('Live voice', async () => {
     const first = await liveSession(a.call);
     check('session opens', await first.wait((m) => 'setupComplete' in m, 15_000), first.model);
-    first.ws.send(JSON.stringify({ realtimeInput: { text: 'Say exactly this sentence and nothing else: Stop, please wait, I have a different question for you.' } }));
+    first.ws.send(JSON.stringify({ realtimeInput: { text: 'Say exactly this sentence and nothing else: Stop, please wait. Tell me, what is the capital city of Malawi?' } }));
     check('voice turn completes', await first.wait((m) => m.serverContent?.turnComplete, 30_000));
     const speech = audioOf(first.log);
     check('speech audio arrives', speech.length > 24_000, `${(speech.length / 24_000).toFixed(1)} s: ${first.log.map((m) => m.serverContent?.outputTranscription?.text ?? '').join('')}`);
     first.ws.close(1000);
+    if (process.env.SPEECH_WAV) writeFileSync(process.env.SPEECH_WAV, wav(speech));
 
     const second = await liveSession(a.call);
     await second.wait((m) => 'setupComplete' in m, 15_000);
