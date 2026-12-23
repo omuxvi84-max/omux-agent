@@ -24,4 +24,4 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - name: Live backend
-        run: npx tsx tests/live/probe.ts
+        run: npm run test:live

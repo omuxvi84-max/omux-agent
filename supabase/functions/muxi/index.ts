@@ -27,6 +27,7 @@ const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 const BUCKET = 'omux-user-files';
 const HISTORY = 40;
 const MAX_ROUNDS = 4;
+const FIRST_REPLY_MS = 25_000;
 const MAX_INLINE_BYTES = 12 * 1024 * 1024;
 
 const PROVIDERS: Record<Provider, { base: string; key: string; core: string[]; think: string[] }> = {
@@ -41,16 +42,18 @@ const PROVIDERS: Record<Provider, { base: string; key: string; core: string[]; t
   },
   nvidia: {
     base: 'https://integrate.api.nvidia.com/v1', key: 'NVIDIA_API_KEY',
-    core: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'meta/llama-3.3-70b-instruct'],
-    think: ['openai/gpt-oss-120b', 'meta/llama-3.3-70b-instruct'],
+    core: ['nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia/nemotron-3-ultra-550b-a55b'],
+    think: ['nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-lightning-30b-a3b'],
   },
   openrouter: {
     base: 'https://openrouter.ai/api/v1', key: 'OPENROUTER_API_KEY',
-    core: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'], think: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'],
+    // Free models: they keep working when the account has no credit.
+    core: ['nvidia/nemotron-3.5-lightning:free', 'google/gemma-4-31b-it:free'],
+    think: ['nvidia/nemotron-3-ultra-550b-a55b:free', 'nvidia/nemotron-3.5-lightning:free'],
   },
 };
 const ORDER: Provider[] = ['groq', 'gemini', 'openrouter', 'nvidia'];
-const LIVE_MODELS = ['gemini-live-1', 'gemini-4-live', 'gemini-3.8-live'];
+const LIVE_MODELS = ['gemini-4-live', 'gemini-3.8-live'];
 
 const PERSONALITY: Record<string, string> = {
   balanced: 'Be warm, clear and practical.',
@@ -196,6 +199,17 @@ export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator
   }
 }
 
+// A provider that accepts a request and then stalls must not freeze the chat:
+// give up if nothing arrives in time, so the next one can answer.
+function patience(signal: AbortSignal, ms: number) {
+  const control = new AbortController();
+  const stop = () => control.abort(signal.reason);
+  if (signal.aborted) stop();
+  signal.addEventListener('abort', stop);
+  const timer = setTimeout(() => control.abort(new Error('No response in time')), ms);
+  return { signal: control.signal, started: () => clearTimeout(timer), end: () => { clearTimeout(timer); signal.removeEventListener('abort', stop); } };
+}
+
 type Turn = { text: string; calls: Json[]; provider: Provider; model: string; usage: Json | null };
 
 async function callOpenAi(
@@ -205,31 +219,37 @@ async function callOpenAi(
   const cfg = PROVIDERS[provider];
   const reasoning = provider === 'groq' && model.includes('gpt-oss')
     ? { reasoning_effort: think ? 'high' : 'low', include_reasoning: false } : {};
-  const res = await fetch(`${cfg.base}/chat/completions`, {
-    method: 'POST', signal,
-    headers: { Authorization: `Bearer ${env(cfg.key)}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, messages, stream: true, ...(tools.length ? { tools } : {}), ...reasoning }),
-  });
-  if (!res.ok || !res.body) throw new Error(`${provider}/${model} returned ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const calls: Json[] = [];
   let text = '';
   let usage: Json | null = null;
-  for await (const data of sseData(res.body)) {
-    if (data === '[DONE]') break;
-    let chunk: Json;
-    try { chunk = JSON.parse(data); } catch { continue; }
-    if (chunk.error) throw new Error(chunk.error.message ?? `${provider} stream failed`);
-    usage = chunk.usage ?? chunk.x_groq?.usage ?? usage;
-    const delta = chunk.choices?.[0]?.delta;
-    if (delta?.content) { text += delta.content; onText(delta.content); }
-    for (const part of delta?.tool_calls ?? []) {
-      const i = part.index ?? calls.length;
-      const call = (calls[i] ??= { id: '', type: 'function', function: { name: '', arguments: '' } });
-      if (part.id) call.id = part.id;
-      if (part.extra_content) call.extra_content = part.extra_content; // Gemini thought signatures
-      if (part.function?.name) call.function.name += part.function.name;
-      if (part.function?.arguments) call.function.arguments += part.function.arguments;
+  const wait = patience(signal, think ? 2 * FIRST_REPLY_MS : FIRST_REPLY_MS);
+  try {
+    const res = await fetch(`${cfg.base}/chat/completions`, {
+      method: 'POST', signal: wait.signal,
+      headers: { Authorization: `Bearer ${env(cfg.key)}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages, stream: true, ...(tools.length ? { tools } : {}), ...reasoning }),
+    });
+    if (!res.ok || !res.body) throw new Error(`${provider}/${model} returned ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    for await (const data of sseData(res.body)) {
+      wait.started();
+      if (data === '[DONE]') break;
+      let chunk: Json;
+      try { chunk = JSON.parse(data); } catch { continue; }
+      if (chunk.error) throw new Error(chunk.error.message ?? `${provider} stream failed`);
+      usage = chunk.usage ?? chunk.x_groq?.usage ?? usage;
+      const delta = chunk.choices?.[0]?.delta;
+      if (delta?.content) { text += delta.content; onText(delta.content); }
+      for (const part of delta?.tool_calls ?? []) {
+        const i = part.index ?? calls.length;
+        const call = (calls[i] ??= { id: '', type: 'function', function: { name: '', arguments: '' } });
+        if (part.id) call.id = part.id;
+        if (part.extra_content) call.extra_content = part.extra_content; // Gemini thought signatures
+        if (part.function?.name) call.function.name += part.function.name;
+        if (part.function?.arguments) call.function.arguments += part.function.arguments;
+      }
     }
+  } finally {
+    wait.end();
   }
   const done = calls.filter(Boolean);
   done.forEach((c, i) => { c.id ||= `call_${i}`; });
@@ -262,18 +282,24 @@ async function generate(messages: Json[], tools: Json[], think: boolean, only: P
 async function generateFromFiles(system: string, history: Json[], think: boolean, onText: (t: string) => void, signal: AbortSignal): Promise<Turn> {
   const contents = history.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [...(m.files ?? []), { text: m.content || ' ' }] }));
   const available = await listModels('gemini');
+  const models = choose(think ? PROVIDERS.gemini.think : PROVIDERS.gemini.core, available).slice(0, 3);
   let last = '';
-  for (const model of choose(think ? PROVIDERS.gemini.think : PROVIDERS.gemini.core, available).slice(0, 3)) {
+  let code = 0;
+  // The first model gets a second chance at the end: overload errors are usually brief.
+  for (const model of [...models, models[0]]) {
     let text = '';
+    const wait = patience(signal, 2 * FIRST_REPLY_MS);
     try {
       const res = await fetch(`${GEMINI}/models/${model}:streamGenerateContent?alt=sse`, {
-        method: 'POST', signal,
+        method: 'POST', signal: wait.signal,
         headers: { 'x-goog-api-key': env('GEMINI_API_KEY'), 'Content-Type': 'application/json' },
         body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents }),
       });
+      code = res.status;
       if (!res.ok || !res.body) throw new Error(`gemini/${model} returned ${res.status}: ${(await res.text()).slice(0, 300)}`);
       let usage: Json | null = null;
       for await (const data of sseData(res.body)) {
+        wait.started();
         let chunk: Json;
         try { chunk = JSON.parse(data); } catch { continue; }
         if (chunk.usageMetadata) {
@@ -289,10 +315,15 @@ async function generateFromFiles(system: string, history: Json[], think: boolean
       if (signal.aborted || text) throw e;
       last = errorText(e);
       console.warn('file model failed', last);
+      if (code === 400) break; // the file itself was rejected
+    } finally {
+      wait.end();
     }
   }
   console.error('file reading failed', last);
-  throw new Error('Muxi could not read that file right now. Please try again shortly.');
+  if (code === 400) throw new Error('Muxi could not open that file. It may be damaged or password-protected.');
+  if (code === 429) throw new Error('The file reader has reached its usage limit. Please try again in a minute.');
+  throw new Error(`Muxi could not read that file right now (${code}). Please try again shortly.`);
 }
 
 /* ---------- Context ---------- */

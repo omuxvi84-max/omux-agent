@@ -90,7 +90,7 @@ try {
   await group('Providers', async () => {
     const d = await (await a.call('diagnostics', 'GET')).json();
     say(JSON.stringify(d, null, 1));
-    check('gemini-live-1 is available to this key', d.live.available.includes('gemini-live-1'), d.live.selected);
+    check('the selected live model is available to this key', d.live.available.includes(d.live.selected), d.live.selected);
     for (const provider of ['groq', 'gemini', 'openrouter', 'nvidia']) {
       const r = await a.chat({ content: 'Reply with the single word: ready', provider });
       // Fallbacks may be out of credit without breaking the app, so only the primary is required.
@@ -185,16 +185,17 @@ try {
     await second.wait((m) => m.serverContent?.modelTurn, 20_000);
     const mic = toMic(speech);
     let interrupted: Row | null = null;
+    let heardAfter = 0;
     const started = Date.now();
-    for (let i = 0; i < mic.length + 32_000 && !interrupted; i += 640) {
+    for (let i = 0; i < mic.length + 32_000; i += 640) {
       const frame = new Int16Array(640);
       frame.set(mic.subarray(i, i + 640));
       second.ws.send(JSON.stringify({ realtimeInput: { audio: { data: Buffer.from(frame.buffer).toString('base64'), mimeType: 'audio/pcm;rate=16000' } } }));
       await sleep(40);
-      interrupted = second.log.find((m) => m.serverContent?.interrupted) ?? null;
+      if (!interrupted) { interrupted = second.log.find((m) => m.serverContent?.interrupted) ?? null; if (interrupted) heardAfter = Date.now() - started; }
     }
     interrupted ??= await second.wait((m) => m.serverContent?.interrupted, 5000);
-    check('speaking over Muxi interrupts it', interrupted, `${Date.now() - started} ms after speech began`);
+    check('speaking over Muxi interrupts it', interrupted, `${heardAfter} ms after speech began`);
     await second.wait((m) => m.serverContent?.inputTranscription?.text, 8000);
     check('user speech is transcribed', second.log.some((m) => m.serverContent?.inputTranscription?.text), second.log.map((m) => m.serverContent?.inputTranscription?.text ?? '').join(''));
     check('sessions can be resumed', second.log.some((m) => m.sessionResumptionUpdate));

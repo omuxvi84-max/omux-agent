@@ -14,7 +14,7 @@ const say = (text: string) => sse({ choices: [{ delta: { content: text } }] }, '
 
 beforeEach(() => {
   Object.assign(process.env, { SUPABASE_URL: 'https://db.test', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'service', GROQ_API_KEY: 'k', GEMINI_API_KEY: 'k', EXA_API_KEY: 'k', OPENROUTER_API_KEY: '', NVIDIA_API_KEY: '' });
-  approvals = []; usage = []; llm = []; native = []; tokens = []; limited = false; seq = 100; liveModels = ['gemini-live-1'];
+  approvals = []; usage = []; llm = []; native = []; tokens = []; limited = false; seq = 100; liveModels = ['gemini-4-live'];
   messages = [];
   replies = { groq: () => say('Hello'), gemini: () => say('From Gemini') };
   vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
@@ -135,9 +135,9 @@ describe('live', () => {
   it('mints a locked single-use token and never returns the key', async () => {
     const res = await call('live', { language: 'ny' });
     const body = await res.json();
-    expect(body).toEqual({ token: 'auth_tokens/abc', model: 'gemini-live-1' });
+    expect(body).toEqual({ token: 'auth_tokens/abc', model: 'gemini-4-live' });
     expect(tokens[0].uses).toBe(1);
-    expect(tokens[0].bidiGenerateContentSetup.model).toBe('models/gemini-live-1');
+    expect(tokens[0].bidiGenerateContentSetup.model).toBe('models/gemini-4-live');
     expect(tokens[0].bidiGenerateContentSetup.systemInstruction.parts[0].text).toContain('Chichewa');
   });
   it('prefers models the key can reach', () => {
