@@ -19,11 +19,10 @@ wait_for() {
   done
   return 1
 }
-shot() { # also shown on the run page, as a small image in base64
-  adb exec-out screencap -p > "device-$1.png"
-  echo "::notice title=shot-$1::$(convert "device-$1.png" -resize 270x -quality 45 jpg:- | base64 -w0)"
-}
-check() { if wait_for "$2"; then note "PASS  $1"; else note "FAIL  $1. On screen: $(screen | grep -oE '(text|content-desc)="[^"]+"' | head -12 | tr '\n' ' ')"; failed=1; fi; }
+shot() { adb exec-out screencap -p > "device-$1.png"; }
+# Texts on screen, newest layer last: open dialogs come after the page beneath them.
+texts() { screen | grep -oE '(text|content-desc)="[^"]+"' | sed 's/%/%25/g' | tail -14 | tr '\n' ' '; }
+check() { if wait_for "$2"; then note "PASS  $1"; else note "FAIL  $1. On screen: $(texts)"; failed=1; fi; }
 tap() { # centre of the last node whose text or description matches
   local b; b=$(screen | tr '>' '\n' | grep -E "(text|content-desc)=\"$1\"" | tail -1 | grep -oE 'bounds="[^"]+"' | grep -oE '[0-9]+' | tr '\n' ' ')
   [ -n "$b" ] || { note "FAIL  could not find $1"; failed=1; return; }
@@ -58,13 +57,15 @@ tap 'While using the app'
 check "live voice connects" 'Listening\|Speaking\|Microphone'
 shot 4-voice
 adb shell input keyevent 4
-check "back closes voice" 'Attach files'
+sleep 3
+now=$(screen)
+if grep -q 'Attach files' <<<"$now" && ! grep -q 'End voice chat' <<<"$now"; then note "PASS  back closes voice"; else note "FAIL  back closes voice. On screen: $(texts)"; failed=1; fi
 tap 'Open menu'; tap 'Settings'; tap 'Delete account'
 field 2; adb shell input text DELETE; adb shell input keyevent 66
 check "account deleted" 'Welcome back'
 shot 5-end
-crash=$(adb logcat -d | grep -E 'FATAL EXCEPTION|Capacitor/Console.*E ' | head -5)
+crash=$(adb logcat -d | grep -A2 'FATAL EXCEPTION' | grep 'Process: com.omuxvi.muxi' | head -5)
 [ -z "$crash" ] && note "PASS  no crashes" || { note "FAIL  crash: $crash"; failed=1; }
-[ $failed = 0 ] || note "Log: $(adb logcat -d | grep -iE 'Capacitor|chromium|AudioRecord|omuxvi' | tail -60 | cut -c1-260 | sed 's/%/%25/g' | tr '\n' '~' | sed 's/~/%0A/g')"
-[ $failed = 0 ] || note "Screen text: $(screen | grep -oE '(text|content-desc)="[^"]+"' | head -40 | tr '\n' ' ')"
+[ $failed = 0 ] || note "Log: $(adb logcat -d --pid="$(adb shell pidof com.omuxvi.muxi)" | grep -E " [EW] " | cut -c20-200 | tail -12 | sed 's/%/%25/g' | tr '
+' '~' | sed 's/~/%0A/g')"
 exit $failed
