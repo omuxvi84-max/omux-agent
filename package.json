@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:live": "tsx tests/live/backend.ts",
-    "android:sync": "vite build && cap sync android"
+    "android:sync": "npm run build && cap sync android",
+    "test:ui": "tsx tests/live/ui.ts"
   },
   "dependencies": {
     "@capacitor-community/text-to-speech": "^9.0.0",
@@ -37,6 +38,7 @@
     "@vitejs/plugin-react": "^6.4.0",
     "concurrently": "^10.1.0",
     "dotenv": "^18.0.10",
+    "playwright-core": "^1.66.1",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",

@@ -2,20 +2,10 @@
 // Creates two throwaway accounts and deletes them through the app's own endpoint.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { GATEWAY_URL, SUPABASE_ANON_KEY, SUPABASE_URL } from '../../src/lib/config';
+import { check, finish, group, say } from './report';
 import { sseData } from '../../supabase/functions/muxi/index';
 
 type Row = Record<string, any>;
-let failures = 0;
-const report: string[] = [];
-const say = (line: string) => { report.push(line); console.log(line); };
-const check = (name: string, ok: unknown, detail: unknown = '') => {
-  if (!ok) failures++;
-  say(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail === '' ? '' : `  ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`}`);
-};
-const group = async (name: string, run: () => Promise<void>) => {
-  say(`\n# ${name}`);
-  try { await run(); } catch (e) { check(`${name} completed`, false, e instanceof Error ? e.message : JSON.stringify(e)); }
-};
 const must = <T>({ data, error }: { data: T; error: any }): NonNullable<T> => { if (error) throw new Error(error.message); return data as NonNullable<T>; };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -89,7 +79,7 @@ try {
 
   await group('Providers', async () => {
     const d = await (await a.call('diagnostics', 'GET')).json();
-    say(JSON.stringify(d, null, 1));
+    say(JSON.stringify(d.live));
     check('the selected live model is available to this key', d.live.available.includes(d.live.selected), d.live.selected);
     for (const provider of ['groq', 'gemini', 'openrouter', 'nvidia']) {
       const r = await a.chat({ content: 'Reply with the single word: ready', provider });
@@ -210,7 +200,4 @@ try {
     check('deleted account cannot sign in', (await a.db.auth.signInWithPassword({ email: a.email, password: a.password })).error);
   });
 }
-say(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');
-// Shows the whole report on the GitHub run page.
-if (process.env.GITHUB_ACTIONS) console.log(`::notice title=Live backend report::${report.join('\n').replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`);
-process.exit(failures ? 1 : 0);
+finish('Live backend report');

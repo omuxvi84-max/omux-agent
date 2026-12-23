@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Installs the release APK on a running emulator and signs up through the real UI.
+set -uo pipefail
+report=""; failed=0
+note() { report+="$1%0A"; echo "$1"; }
+screen() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null; }
+wait_for() { for _ in $(seq 30); do screen | grep -q "$1" && return 0; sleep 2; done; return 1; }
+check() { if wait_for "$2"; then note "PASS  $1"; else note "FAIL  $1"; failed=1; fi; }
+tap() { # centre of the last node whose text or description matches
+  local b; b=$(screen | tr '>' '\n' | grep -E "(text|content-desc)=\"$1\"" | tail -1 | grep -oE 'bounds="[^"]+"' | grep -oE '[0-9]+' | tr '\n' ' ')
+  [ -n "$b" ] || { note "FAIL  could not find $1"; failed=1; return; }
+  set -- $b; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 1
+}
+field() { # centre of the nth text field
+  local b; b=$(screen | tr '>' '\n' | grep 'class="android.widget.EditText"' | sed -n "$1p" | grep -oE 'bounds="[^"]+"' | grep -oE '[0-9]+' | tr '\n' ' ')
+  set -- $b; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 1
+}
+adb install -r "$1" && note "PASS  installs" || { note "FAIL  installs"; failed=1; }
+adb logcat -c
+adb shell am start -W -n com.omuxvi.muxi/.MainActivity
+check "opens to the sign-in screen" 'Welcome back'
+adb exec-out screencap -p > device-1-signin.png
+tap 'Create an account'
+field 1; adb shell input text "muxi-ci-device-$(date +%s)@omuxvi.com"
+field 2; adb shell input text "Pw$(openssl rand -hex 10)"
+adb exec-out screencap -p > device-2-keyboard.png
+adb shell input keyevent 66
+check "signs up against the real backend" 'How can I help'
+adb exec-out screencap -p > device-3-home.png
+tap 'Talk to Muxi'
+check "asks for the microphone" 'record audio'
+tap 'While using the app'
+check "live voice connects" 'Listening\|Speaking\|Microphone'
+adb exec-out screencap -p > device-4-voice.png
+adb shell input keyevent 4
+check "back closes voice" 'Message Muxi'
+tap 'Open menu'; tap 'Settings'; tap 'Delete account'
+field 2; adb shell input text DELETE; adb shell input keyevent 66
+check "account deleted" 'Welcome back'
+adb exec-out screencap -p > device-5-end.png
+crash=$(adb logcat -d | grep -E 'FATAL EXCEPTION|Capacitor/Console.*E ' | head -5)
+[ -z "$crash" ] && note "PASS  no crashes" || { note "FAIL  crash: $crash"; failed=1; }
+[ $failed = 0 ] || note "Screen text: $(screen | grep -oE '(text|content-desc)="[^"]+"' | head -40 | tr '\n' ' ')"
+echo "::notice title=Android report::$report"
+exit $failed
