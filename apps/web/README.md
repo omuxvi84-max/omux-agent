@@ -28,6 +28,13 @@ npm run build
 
 ## Vercel
 
-Project: `omux-agent`. Build: `npm run build` (`tsc --noEmit && vite build`), output `dist`.
-Set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and (once the backend is deployed)
-`VITE_API_BASE_URL` in Vercel project environment variables.
+Project: `omux-agent` (`https://omux-agent.vercel.app`), framework `vite`, output `dist`.
+Because the Vercel GitHub integration currently has automatic deployments disabled, the
+live deployment was created from uploaded source files; its install command uses a
+`package.json` fallback when one is absent, and its build command is `npx vite build`.
+Git-based deployments use the committed `package.json` (`npm run build` runs
+`tsc --noEmit && vite build`).
+
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (already configured) and, once the
+FastAPI backend is deployed with at least one AI provider key, `VITE_API_BASE_URL` to
+enable the live agent composer.
