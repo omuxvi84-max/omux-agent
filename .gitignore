@@ -3,3 +3,6 @@ dist
 .env
 .env.*
 !.env.example
+*.jks
+*.keystore
+*.apk

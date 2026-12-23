@@ -1,14 +1,27 @@
-import 'dotenv/config';import express from 'express';import cors from 'cors';import {z} from 'zod';import {WebSocketServer,WebSocket} from 'ws';
-const app=express();
-const supabaseUrl=process.env.SUPABASE_URL??process.env.VITE_SUPABASE_URL??''; const supabaseAnon=process.env.SUPABASE_ANON_KEY??process.env.VITE_SUPABASE_ANON_KEY??'';
-async function authenticatedToken(token:string){if(!token||!supabaseUrl||!supabaseAnon)return false;const r=await fetch(`${supabaseUrl}/auth/v1/user`,{headers:{apikey:supabaseAnon,Authorization:`Bearer ${token}`}});return r.ok;}
-async function authenticated(req: express.Request){const auth=req.header('authorization');return auth?.startsWith('Bearer ')?authenticatedToken(auth.slice(7)):false;}app.use(cors({origin:process.env.APP_ORIGIN??'http://localhost:5173'}));app.use(express.json({limit:'1mb'}));
-const schema=z.object({messages:z.array(z.object({role:z.enum(['user','assistant','system']),content:z.string().min(1).max(100000)})).min(1).max(80),provider:z.enum(['groq','openrouter','gemini','nvidia']).optional()});
-const cfg={groq:process.env.GROQ_API_KEY,openrouter:process.env.OPENROUTER_API_KEY,gemini:process.env.GEMINI_API_KEY,nvidia:process.env.NVIDIA_API_KEY};
-async function complete(messages:any[],provider='groq'){const key=cfg[provider as keyof typeof cfg];if(!key)throw Error(`${provider} is not configured`);if(provider==='gemini'){const contents=messages.filter(x=>x.role!=='system').map(x=>({role:x.role==='assistant'?'model':'user',parts:[{text:x.content}]}));const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${key}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents})});const d:any=await r.json();if(!r.ok)throw Error(d.error?.message??'Gemini unavailable');return d.candidates?.[0]?.content?.parts?.map((x:any)=>x.text).join('')??''}const url=provider==='groq'?'https://api.groq.com/openai/v1/chat/completions':provider==='nvidia'?'https://integrate.api.nvidia.com/v1/chat/completions':'https://openrouter.ai/api/v1/chat/completions';const models:any={groq:'openai/gpt-oss-20b',nvidia:'minimaxai/minimax-m3.1-flash',openrouter:'openai/gpt-oss-20b'};const r=await fetch(url,{method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({model:models[provider],messages,temperature:.7})});const d:any=await r.json();if(!r.ok)throw Error(d.error?.message??`${provider} unavailable`);return d.choices?.[0]?.message?.content??''}
+// Local gateway: serves the Edge Function handler from Node, using keys in .env.
+// Point the app at it with VITE_GATEWAY_URL=http://localhost:8787/muxi
+import 'dotenv/config';
+import { createServer } from 'node:http';
+import { Readable } from 'node:stream';
+import type { ReadableStream as NodeWebStream } from 'node:stream/web';
+import { handler } from '../supabase/functions/muxi/index';
 
-async function streamGroq(messages:any[],res:express.Response){const key=cfg.groq;if(!key)throw Error('groq is not configured');const upstream=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({model:'openai/gpt-oss-20b',messages,temperature:.7,stream:true})});if(!upstream.ok)throw Error(`Groq returned ${upstream.status}`);res.setHeader('Content-Type','text/event-stream');res.setHeader('Cache-Control','no-cache');res.setHeader('Connection','keep-alive');const reader=upstream.body?.getReader();if(!reader)throw Error('Streaming unavailable');const decoder=new TextDecoder();let buffer='';while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split('\n');buffer=lines.pop()??'';for(const line of lines){if(!line.startsWith('data: '))continue;const payload=line.slice(6).trim();if(payload==='[DONE]'){res.write('data: [DONE]\n\n');continue}try{const part=JSON.parse(payload).choices?.[0]?.delta?.content;if(part)res.write(`data: ${JSON.stringify({text:part})}\n\n`)}catch{}}}res.end()}
+process.env.SUPABASE_URL ??= process.env.VITE_SUPABASE_URL;
+process.env.SUPABASE_ANON_KEY ??= process.env.VITE_SUPABASE_ANON_KEY;
+const port = Number(process.env.PORT ?? 8787);
 
-app.get('/api/health',(_,res)=>res.json({ok:true,service:'omux-agent'}));app.post('/api/chat/stream',async(req,res)=>{if(!(await authenticated(req)))return res.status(401).json({error:'Authentication required'});const p=schema.safeParse(req.body);if(!p.success)return res.status(400).json({error:'Invalid request'});try{await streamGroq(p.data.messages,res)}catch(error){if(!res.headersSent)return res.status(502).json({error:error instanceof Error?error.message:'Streaming unavailable'});res.end()}});app.post('/api/chat',async(req,res)=>{if(!(await authenticated(req)))return res.status(401).json({error:'Authentication required'});const p=schema.safeParse(req.body);if(!p.success)return res.status(400).json({error:'Invalid request'});const providers=[p.data.provider??'groq','gemini','nvidia','openrouter'].filter((x,i,a)=>a.indexOf(x)===i);for(const provider of providers){try{return res.json({content:await complete(p.data.messages,provider),provider})}catch(e){console.warn(`${provider} failed`,e instanceof Error?e.message:'unknown')}}return res.status(502).json({error:'All configured AI providers are unavailable'})});const server=app.listen(Number(process.env.PORT??8787),()=>console.log('Omux Agent API listening on 8787'));
-const liveServer=new WebSocketServer({server,path:'/api/live'});
-liveServer.on('connection',async(client,request)=>{const token=new URL(request.url??'',`http://${request.headers.host}`).searchParams.get('access_token')??'';if(!(await authenticatedToken(token))){client.close(1008,'Authentication required');return}const key=cfg.gemini;if(!key){client.close(1011,'Gemini is not configured');return}const upstream=new WebSocket(`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(key)}`);client.on('message',data=>{if(upstream.readyState===WebSocket.OPEN)upstream.send(data)});upstream.on('message',data=>{if(client.readyState===WebSocket.OPEN)client.send(data)});const close=()=>{if(upstream.readyState<2)upstream.close();if(client.readyState<2)client.close()};client.on('close',close);upstream.on('close',()=>{if(client.readyState<2)client.close()});upstream.on('error',()=>{if(client.readyState<2)client.close(1011,'Gemini Live error')})});
+createServer(async (req, res) => {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  const response = await handler(new Request(`http://${req.headers.host}${req.url}`, {
+    method: req.method,
+    headers: Object.entries(req.headers).flatMap(([k, v]) => (typeof v === 'string' ? [[k, v] as [string, string]] : [])),
+    body: chunks.length ? Buffer.concat(chunks) : undefined,
+  }));
+  res.writeHead(response.status, Object.fromEntries(response.headers));
+  if (!response.body) return void res.end();
+  const body = Readable.fromWeb(response.body as NodeWebStream);
+  body.on('error', () => res.end());
+  res.on('close', () => body.destroy());
+  body.pipe(res);
+}).listen(port, '0.0.0.0', () => console.log(`Muxi gateway on http://localhost:${port}/muxi`));

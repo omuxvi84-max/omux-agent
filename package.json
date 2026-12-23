@@ -1,1 +1,45 @@
-{"name":"omux-agent","private":true,"version":"0.1.0","type":"module","scripts":{"dev":"vite","server":"tsx server/index.ts","dev:full":"concurrently \"vite\" \"tsx server/index.ts\"","build":"vite build","typecheck":"tsc --noEmit"},"dependencies":{"@supabase/supabase-js":"^2.121.0","cors":"latest","dotenv":"latest","express":"latest","lucide-react":"latest","react":"latest","react-dom":"latest","ws":"^8.23.4","zod":"latest"},"devDependencies":{"@types/cors":"latest","@types/express":"latest","@types/react":"latest","@types/react-dom":"latest","@types/ws":"^8.18.2","@vitejs/plugin-react":"latest","concurrently":"latest","tsx":"latest","typescript":"latest","vite":"latest"}}
+{
+  "name": "omux-agent",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite",
+    "gateway": "tsx server/index.ts",
+    "dev:full": "concurrently \"vite\" \"tsx server/index.ts\"",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:live": "tsx tests/live/backend.ts",
+    "android:sync": "vite build && cap sync android"
+  },
+  "dependencies": {
+    "@capacitor-community/text-to-speech": "^9.0.0",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@fontsource-variable/host-grotesk": "^5.3.1",
+    "@supabase/supabase-js": "^2.121.0",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "concurrently": "^10.1.0",
+    "dotenv": "^18.0.10",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}
