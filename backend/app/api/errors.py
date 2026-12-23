@@ -10,6 +10,16 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.schemas import ErrorDetail, ErrorResponse
+from app.assistant.providers.errors import (
+    AllProvidersFailedError,
+    NoAvailableModelError,
+    ProviderAuthError,
+    ProviderCapabilityError,
+    ProviderError,
+    ProviderInvalidRequestError,
+    ProviderRateLimitError,
+    ProviderUnavailableError,
+)
 from app.auth.errors import SupabaseAuthError
 
 logger = logging.getLogger(__name__)
@@ -26,6 +36,16 @@ STATUS_CODES = {
     429: "too_many_requests",
     500: "internal_error",
     503: "service_unavailable",
+}
+
+PROVIDER_STATUS = {
+    ProviderCapabilityError: 400,
+    ProviderInvalidRequestError: 400,
+    NoAvailableModelError: 400,
+    ProviderRateLimitError: 429,
+    ProviderAuthError: 502,
+    ProviderUnavailableError: 502,
+    AllProvidersFailedError: 502,
 }
 
 
@@ -69,6 +89,15 @@ def register_exception_handlers(app: FastAPI) -> None:
         # Deliberately omit submitted values so credentials cannot be echoed back.
         logger.warning("request_validation_failed", extra={"path": request.url.path})
         return _json_error(request, 422, "validation_error", "Request validation failed.")
+
+    @app.exception_handler(ProviderError)
+    async def provider_error_handler(request: Request, exc: ProviderError) -> JSONResponse:
+        status_code = PROVIDER_STATUS.get(type(exc), 502)
+        logger.warning(
+            "ai_provider_error",
+            extra={"code": exc.code, "provider": exc.provider, "status": status_code},
+        )
+        return _json_error(request, status_code, exc.code, exc.message)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:

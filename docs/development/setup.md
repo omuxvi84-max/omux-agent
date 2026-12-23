@@ -78,6 +78,10 @@ The existing Supabase project `omux-ai` (`SUPABASE_URL` in `.env.example`) provi
 
 Do not run backend Alembic migrations against Supabase; its migrations are managed by the Supabase project.
 
+### AI provider configuration
+
+Provider keys are injected via environment/secrets (see `.env.example`); providers remain disabled until their key (or `OLLAMA_BASE_URL` for local models) is set. `AI_FALLBACK_ENABLED=true` enables cross-provider failover on retryable provider errors; `AI_REQUEST_TIMEOUT` bounds each upstream call. No provider API keys appear in `/api/v1/ai/*` responses or structured logs.
+
 Settings are loaded from environment variables and the repository-root `.env`; see `.env.example` for supported keys. `/api/v1/health/ready` reports the live state of PostgreSQL and Redis rather than assuming availability; `/api/v1/auth/health` reports GoTrue availability.
 
 ## Verification for this step

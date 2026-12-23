@@ -10,11 +10,20 @@ from typing import Any
 
 HANDLER_NAME = "omux-json"
 REDACTED = "***"
-SENSITIVE_TOKENS = (
+SENSITIVE_EXACT_KEYS = frozenset(
+    {
+        "token",
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "auth_token",
+        "bearer_token",
+    }
+)
+SENSITIVE_SUBSTRINGS = (
     "password",
     "passwd",
     "secret",
-    "token",
     "api_key",
     "apikey",
     "authorization",
@@ -54,7 +63,9 @@ RESERVED_LOG_RECORD_KEYS = frozenset(
 
 def _is_sensitive(key: str) -> bool:
     normalized = key.lower()
-    return any(token in normalized for token in SENSITIVE_TOKENS)
+    return normalized in SENSITIVE_EXACT_KEYS or any(
+        substring in normalized for substring in SENSITIVE_SUBSTRINGS
+    )
 
 
 def _redact(value: Any, key: str = "") -> Any:

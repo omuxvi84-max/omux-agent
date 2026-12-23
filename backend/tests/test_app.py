@@ -5,6 +5,8 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.assistant.providers.registry import ProviderRegistry
+from app.assistant.providers.router import ModelRouter
 from app.auth.jwks import SupabaseTokenVerifier
 from app.auth.supabase_client import SupabaseAuthClient
 from app.core.redis import RedisClient
@@ -35,6 +37,8 @@ def test_lifecycle_initializes_and_releases_infrastructure() -> None:
         assert isinstance(app.state.redis, RedisClient)
         assert isinstance(app.state.supabase_auth, SupabaseAuthClient)
         assert isinstance(app.state.token_verifier, SupabaseTokenVerifier)
+        assert isinstance(app.state.provider_registry, ProviderRegistry)
+        assert isinstance(app.state.model_router, ModelRouter)
         assert app.state.started_at is not None
         started_at = app.state.started_at
         released: list[str] = []
@@ -42,12 +46,16 @@ def test_lifecycle_initializes_and_releases_infrastructure() -> None:
         async def close_auth() -> None:
             released.append("supabase_auth")
 
+        async def close_registry() -> None:
+            released.append("provider_registry")
+
         app.state.database.dispose = lambda: released.append("database")
         app.state.redis.close = lambda: released.append("redis")
         app.state.supabase_auth.aclose = close_auth
+        app.state.provider_registry.aclose = close_registry
 
     assert app.state.started_at == started_at
-    assert released == ["supabase_auth", "redis", "database"]
+    assert released == ["provider_registry", "supabase_auth", "redis", "database"]
 
 
 def test_not_found_returns_consistent_error_envelope(client: TestClient) -> None:

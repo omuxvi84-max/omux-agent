@@ -29,6 +29,18 @@ Source-of-truth contract definitions belong in `packages/api-contracts`; keep th
 
 Protected routes verify Supabase JWT signature (JWKS, with optional HS256 fallback), issuer, audience (`authenticated`), expiry, and `role == "authenticated"`, then scope all database access to `sub`.
 
+### AI provider infrastructure (`/api/v1/ai`)
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/ai/providers` | No | Configured provider names and aggregate capabilities (no credentials/base URLs) |
+| `GET` | `/api/v1/ai/models` | No | Registered models with capabilities, ordered by routing priority |
+| `POST` | `/api/v1/ai/resolve` | Yes | Preview the ordered fallback chain for required capabilities / preferred model |
+| `POST` | `/api/v1/ai/complete` | Yes | Direct completion with capability filtering, fallback, and usage recording |
+| `GET` | `/api/v1/ai/usage` | Yes | Caller's own usage records and reported token totals |
+
+Provider errors map to `400` (unsupported capability / unknown model), `429` (provider rate limit), or `502` (provider auth/unavailable/all failed) without exposing internal provider details or keys.
+
 Error responses use a consistent envelope: `{"error": {"code": "...", "message": "..."}, "path": "..."}`. Credential-like values are never echoed in responses.
 
 See [Architecture overview](../architecture/overview.md) for the approved communication stack (FastAPI + WebSockets).

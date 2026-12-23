@@ -12,6 +12,8 @@ from fastapi import FastAPI, Request
 from app.api.errors import register_exception_handlers
 from app.api.router import api_router
 from app.api.schemas import ServiceInfo
+from app.assistant.providers.registry import build_default_registry
+from app.assistant.providers.router import ModelRouter
 from app.auth.jwks import SupabaseTokenVerifier
 from app.auth.supabase_client import SupabaseAuthClient
 from app.core.config import Settings, get_settings
@@ -33,9 +35,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         anon_key=settings.supabase_anon_key,
         timeout=settings.supabase_auth_timeout,
     )
+    provider_registry = build_default_registry(settings)
+    model_router = ModelRouter(provider_registry, fallback_enabled=settings.ai_fallback_enabled)
     app.state.database = database
     app.state.redis = redis_client
     app.state.supabase_auth = supabase_auth
+    app.state.provider_registry = provider_registry
+    app.state.model_router = model_router
     app.state.token_verifier = SupabaseTokenVerifier(
         jwks_url=settings.supabase_jwks_url_resolved,
         jwt_secret=(
@@ -58,11 +64,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             "celery_broker": settings.celery_broker_display_url,
             "celery_result_backend": settings.celery_result_display_url,
             "supabase_url": settings.supabase_url,
+            "ai_providers": [info.name for info in provider_registry.providers()],
+            "ai_models": len(provider_registry.models()),
         },
     )
     try:
         yield
     finally:
+        await provider_registry.aclose()
         await supabase_auth.aclose()
         redis_client.close()
         database.dispose()

@@ -81,6 +81,17 @@ class Settings(BaseSettings):
     supabase_jwt_audience: str = Field(default="authenticated", min_length=1)
     supabase_auth_timeout: float = Field(default=5.0, gt=0, le=30)
 
+    # AI providers: keys injected from secrets; providers stay disabled until configured.
+    openai_api_key: SecretStr | None = None
+    openai_base_url: str = "https://api.openai.com/v1"
+    anthropic_api_key: SecretStr | None = None
+    anthropic_base_url: str = "https://api.anthropic.com/v1"
+    gemini_api_key: SecretStr | None = None
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    ollama_base_url: str = ""
+    ai_request_timeout: float = Field(default=30.0, gt=0, le=120)
+    ai_fallback_enabled: bool = True
+
     @field_validator("api_version")
     @classmethod
     def validate_api_version(cls, value: str) -> str:
@@ -122,18 +133,25 @@ class Settings(BaseSettings):
             raise ValueError("Redis URLs must use redis:// or rediss:// with a hostname")
         return value
 
-    @field_validator("supabase_url", "supabase_jwks_url")
+    @field_validator(
+        "supabase_url",
+        "supabase_jwks_url",
+        "openai_base_url",
+        "anthropic_base_url",
+        "gemini_base_url",
+        "ollama_base_url",
+    )
     @classmethod
-    def validate_supabase_urls(cls, value: str | None) -> str | None:
+    def validate_service_urls(cls, value: str | None) -> str | None:
         if not value:
             return value
         normalized = value.strip().rstrip("/")
         parsed = urlparse(normalized)
         local_http = parsed.hostname in {"localhost", "127.0.0.1"}
         if parsed.scheme not in {"https", "http"} or not parsed.hostname:
-            raise ValueError("Supabase URLs must be valid http(s) URLs")
+            raise ValueError("Service URLs must be valid http(s) URLs")
         if parsed.scheme == "http" and not local_http:
-            raise ValueError("Supabase URLs must use https outside localhost")
+            raise ValueError("Service URLs must use https outside localhost")
         return normalized
 
     @model_validator(mode="after")

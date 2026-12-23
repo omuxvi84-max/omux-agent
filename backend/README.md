@@ -2,7 +2,7 @@
 
 Python 3.12+ / FastAPI backend for OMUX Agent. Uses `uv` as the single Python package manager for this directory (declared in `pyproject.toml`).
 
-## Implemented (Phase 1 — Foundation, infrastructure & Phase 3 authentication)
+## Implemented (Phases 1–4: foundation, infrastructure, auth & AI providers)
 
 - Centralized environment-based settings (`app/core/config.py`) using Pydantic Settings with `SecretStr` credential handling and startup validation (including production TLS requirements).
 - Structured JSON logging with credential-like field redaction (`app/core/logging.py`).
@@ -14,9 +14,10 @@ Python 3.12+ / FastAPI backend for OMUX Agent. Uses `uv` as the single Python pa
 - Readiness checks live PostgreSQL and Redis: `200 ready` when both pass, `503 degraded` when either fails, `503 starting` before lifespan startup completes. Never falsely reports dependencies as healthy.
 - Supabase Auth integration (`app/auth/`): JWT verification via JWKS (asymmetric) or HS256 fallback with strict issuer/audience/role/expiry checks, GoTrue REST client using only the publishable anon key, `get_current_user` dependency, profile/audit data access scoped to the authenticated user, and endpoints under `/api/v1/auth`.
 - ORM models (`app/database/models.py`) mapped to **existing Supabase tables** (`public.profiles`, `public.audit_logs`); schema ownership remains with the Supabase project's migrations (7 deployed migrations, 23 public tables), so backend Alembic is not authoritative for Supabase-hosted schema.
-- Pytest suite (71 tests) covering config validation, lifecycle, infrastructure clients, JWT verification, GoTrue client behavior, profile isolation, endpoints, error handling, and credential non-exposure (`tests/`).
+- Provider-independent AI infrastructure (`app/assistant/providers/`): unified `Provider` interface, capability declarations (text/image/audio input), dynamic model registration, adapters for OpenAI-compatible endpoints (OpenAI, Groq, OpenRouter, NVIDIA, Ollama/local), Anthropic Claude, and Google Gemini, normalized errors, capability-aware routing with cross-provider fallback, and provider-reported token usage persisted to `public.model_usage` (`app/assistant/usage.py`). Providers stay disabled until credentials are configured; no provider SDKs required.
+- Pytest suite (93 tests) covering config validation, lifecycle, infrastructure clients, JWT verification, GoTrue client behavior, profile isolation, AI provider adapters, fallback routing, usage isolation, endpoints, error handling, and credential non-exposure (`tests/`).
 
-Reserved package boundaries for later steps: `app/assistant/{sessions,providers,tools,permissions,tasks,events}`.
+Reserved package boundaries for later steps: `app/assistant/{sessions,tools,permissions,tasks,events}` (agent reasoning, memory, voice, tools, and autonomous execution are not implemented here).
 
 ## Local development
 
@@ -61,6 +62,18 @@ uv run ruff format --check .
 | `POST` | `/api/v1/auth/signout` | Yes | Revoke current Supabase session |
 | `GET` | `/api/v1/auth/me` | Yes | Own profile from `public.profiles` + email from verified JWT |
 | `PATCH` | `/api/v1/auth/me` | Yes | Update own `display_name` / `username` |
+
+### AI provider endpoints
+
+| Method | Path | Auth required | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/ai/providers` | No | Configured providers and aggregate capabilities (no secrets or base URLs) |
+| `GET` | `/api/v1/ai/models` | No | Registered models in routing priority order |
+| `POST` | `/api/v1/ai/resolve` | Yes | Preview capability-filtered fallback chain |
+| `POST` | `/api/v1/ai/complete` | Yes | Direct provider-independent completion with fallback and usage recording |
+| `GET` | `/api/v1/ai/usage` | Yes | Caller's own usage records and token totals |
+
+`/api/v1/ai/complete` is a direct provider call, not agent reasoning. Set provider API keys via environment/secrets to enable models; token totals are provider-reported (null when omitted).
 
 Configuration is read from environment variables and the repository-root `.env` (template: `../.env.example`). Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` (publishable key), and supply the Supabase PostgreSQL DSN/password via environment or secret manager. Never commit credentials or use service-role keys in client-facing code; see [Security principles](../docs/security/principles.md).
 

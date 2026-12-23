@@ -36,13 +36,22 @@ CONFIG_ENV_KEYS = (
     "SUPABASE_JWKS_URL",
     "SUPABASE_JWT_AUDIENCE",
     "SUPABASE_AUTH_TIMEOUT",
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_BASE_URL",
+    "GEMINI_API_KEY",
+    "GEMINI_BASE_URL",
+    "OLLAMA_BASE_URL",
+    "AI_REQUEST_TIMEOUT",
+    "AI_FALLBACK_ENABLED",
 )
 
 
 def make_sqlite_database() -> Database:
     """Create an in-memory SQLAlchemy database with Supabase-managed tables mapped."""
     from app.database.base import Base
-    from app.database.models import AuditLog, Profile  # noqa: F401
+    from app.database.models import AuditLog, ModelUsage, Profile  # noqa: F401
 
     database = Database("sqlite+pysqlite:///:memory:")
     Base.metadata.create_all(bind=database.engine)
