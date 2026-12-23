@@ -27,11 +27,13 @@ adb shell am start -W -n com.omuxvi.muxi/.MainActivity
 check "opens to the sign-in screen" 'Welcome back'
 adb exec-out screencap -p > device-1-signin.png
 tap 'Create an account'
-field 1; adb shell input text "muxi-ci-device-$(date +%s)@omuxvi.com"
+# In pieces: long input is dropped when the emulator is busy.
+field 1; for part in muxi-ci-device- "$(date +%s)" @ omuxvi .com; do adb shell input text "$part"; sleep 2; done
 field 2; adb shell input text "Pw$(openssl rand -hex 10)"
 adb exec-out screencap -p > device-2-keyboard.png
 adb shell input keyevent 66
 check "signs up against the real backend" 'How can I help'
+[ $failed = 0 ] || exit 1
 adb exec-out screencap -p > device-3-home.png
 tap 'Talk to Muxi'
 check "asks for the microphone" 'record audio'

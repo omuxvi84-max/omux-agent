@@ -141,7 +141,7 @@ try {
   await group('Memory with approval', async () => {
     const ask = await a.chat({ content: 'Please remember that I am allergic to peanuts.' });
     const pending = must(await a.db.from('approvals').select('*').eq('status', 'pending'));
-    check('agent asks before saving', pending.length === 1 && ask.tools[0]?.status === 'awaiting_approval', ask.message?.content || ask.error);
+    check('agent asks before saving, once', pending.length === 1 && /peanut/i.test(pending[0].summary), { pending: pending.map((p) => p.summary), tools: ask.tools, reply: ask.message?.content || ask.error });
     check('nothing is saved yet', must(await a.db.from('memories').select('id')).length === 0);
     check('approval saves it', must(await a.db.rpc('resolve_approval', { approval_id: pending[0].id, approve: true })) === 'completed');
     check('approval cannot run twice', (await a.db.rpc('resolve_approval', { approval_id: pending[0].id, approve: true })).error);
