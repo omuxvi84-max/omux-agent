@@ -6,12 +6,14 @@ import { sseData } from '../../supabase/functions/muxi/index';
 
 type Row = Record<string, any>;
 let failures = 0;
+const report: string[] = [];
+const say = (line: string) => { report.push(line); console.log(line); };
 const check = (name: string, ok: unknown, detail: unknown = '') => {
   if (!ok) failures++;
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail === '' ? '' : `  ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`}`);
+  say(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail === '' ? '' : `  ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`}`);
 };
 const group = async (name: string, run: () => Promise<void>) => {
-  console.log(`\n# ${name}`);
+  say(`\n# ${name}`);
   try { await run(); } catch (e) { check(`${name} completed`, false, e instanceof Error ? e.message : JSON.stringify(e)); }
 };
 const must = <T>({ data, error }: { data: T; error: any }): NonNullable<T> => { if (error) throw new Error(error.message); return data as NonNullable<T>; };
@@ -87,14 +89,14 @@ try {
 
   await group('Providers', async () => {
     const d = await (await a.call('diagnostics', 'GET')).json();
-    console.log(JSON.stringify(d, null, 1));
+    say(JSON.stringify(d, null, 1));
     check('gemini-live-1 is available to this key', d.live.available.includes('gemini-live-1'), d.live.selected);
     for (const provider of ['groq', 'gemini', 'openrouter', 'nvidia']) {
       const r = await a.chat({ content: 'Reply with the single word: ready', provider });
       // Fallbacks may be out of credit without breaking the app, so only the primary is required.
       const ok = r.message?.content && !r.error;
       if (provider === 'groq') check('groq answers', ok, r.error || `${r.message?.model}`);
-      else console.log(`${ok ? 'PASS' : 'WARN'}  ${provider} answers  ${r.error || r.message?.model}`);
+      else say(`${ok ? 'PASS' : 'WARN'}  ${provider} answers  ${r.error || r.message?.model}`);
     }
   });
 
@@ -207,5 +209,7 @@ try {
     check('deleted account cannot sign in', (await a.db.auth.signInWithPassword({ email: a.email, password: a.password })).error);
   });
 }
-console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');
+say(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');
+// Shows the whole report on the GitHub run page.
+if (process.env.GITHUB_ACTIONS) console.log(`::notice title=Live backend report::${report.join('\n').replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`);
 process.exit(failures ? 1 : 0);

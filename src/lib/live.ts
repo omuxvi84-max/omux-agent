@@ -1,12 +1,254 @@
-import { supabase } from './supabase';
+import { AudioGate, FRAME_SAMPLES, Resampler } from './audioGate';
+import { requestLiveToken } from './api';
 
-type LiveHandlers = { onState?: (state: 'connecting'|'connected'|'listening'|'closed'|'error') => void; onTranscript?: (text: string) => void; onError?: (message: string) => void };
-function floatToPcm(input: Float32Array, fromRate: number) { const ratio = fromRate / 16000; const length = Math.floor(input.length / ratio); const output = new Int16Array(length); for (let i=0;i<length;i++){const sample=Math.max(-1,Math.min(1,input[Math.floor(i*ratio)]));output[i]=sample<0?sample*0x8000:sample*0x7fff;} return output; }
-function base64(bytes: Uint8Array) { let s=''; for (const b of bytes) s+=String.fromCharCode(b); return btoa(s); }
-export async function createGeminiLive(handlers: LiveHandlers) { const client=supabase; if(!client) throw Error('Supabase is not configured'); const {data:{session}}=await client.auth.getSession(); if(!session) throw Error('Please sign in to use live voice'); const url=`${location.protocol==='https:'?'wss':'ws'}://${location.host}/api/live?access_token=${encodeURIComponent(session.access_token)}`; const socket=new WebSocket(url); let context:AudioContext|undefined; let processor:ScriptProcessorNode|undefined; let stream:MediaStream|undefined; const queue:number[]=[]; let playing=false;
- const playAudio=()=>{if(playing||!queue.length)return;playing=true;const rate=24000;const samples=new Float32Array(queue.splice(0,Math.min(queue.length,rate*2)).map(x=>x/32768));context??=new AudioContext({sampleRate:rate});const buffer=context.createBuffer(1,samples.length,rate);buffer.copyToChannel(samples,0);const source=context.createBufferSource();source.buffer=buffer;source.connect(context.destination);source.onended=()=>{playing=false;playAudio()};source.start()};
- socket.onopen=()=>{handlers.onState?.('connected');socket.send(JSON.stringify({setup:{model:'models/gemini-live-1',generationConfig:{responseModalities:['AUDIO']},outputAudioTranscription:{},inputAudioTranscription:{},systemInstruction:{parts:[{text:'You are Muxi, a calm, warm, capable personal AI assistant for Omux VI. Keep spoken answers concise and useful.'}]}}}))};
- socket.onmessage=async(event)=>{const data=JSON.parse(typeof event.data==='string'?event.data:await event.data.text());if(data.setupComplete){handlers.onState?.('listening');return}const content=data.serverContent;if(content?.outputTranscription?.text)handlers.onTranscript?.(content.outputTranscription.text);const part=content?.modelTurn?.parts?.find((x:any)=>x.inlineData?.mimeType?.startsWith('audio/pcm'));if(part){const raw=atob(part.inlineData.data);for(let i=0;i<raw.length;i+=2)queue.push((raw.charCodeAt(i)|raw.charCodeAt(i+1)<<8)<<16>>16);playAudio()}};
- socket.onerror=()=>{handlers.onState?.('error');handlers.onError?.('Gemini Live connection failed')};socket.onclose=()=>handlers.onState?.('closed');
- const startMicrophone=async()=>{stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});context??=new AudioContext();const source=context.createMediaStreamSource(stream);processor=context.createScriptProcessor(4096,1,1);processor.onaudioprocess=e=>{if(socket.readyState!==WebSocket.OPEN)return;const pcm=floatToPcm(e.inputBuffer.getChannelData(0),context!.sampleRate);socket.send(JSON.stringify({realtimeInput:{audio:{data:base64(new Uint8Array(pcm.buffer)),mimeType:'audio/pcm;rate=16000'}}}))};source.connect(processor);processor.connect(context.destination);handlers.onState?.('listening')};
- const sendText=(text:string)=>{if(socket.readyState===WebSocket.OPEN)socket.send(JSON.stringify({realtimeInput:{text}}))};const close=()=>{processor?.disconnect();stream?.getTracks().forEach(t=>t.stop());context?.close();if(socket.readyState<2)socket.close(1000,'done')};handlers.onState?.('connecting');return {startMicrophone,sendText,close}; }
+export type LiveState = 'connecting' | 'listening' | 'speaking' | 'reconnecting' | 'closed';
+export type LiveHandlers = {
+  onState: (state: LiveState) => void;
+  /** Running captions for the current exchange. */
+  onCaption: (user: string, muxi: string) => void;
+  /** A finished exchange, ready to be stored in the conversation. */
+  onTurn: (user: string, muxi: string) => void;
+  onEnd: (error?: string) => void;
+};
+export type LiveOptions = { language: 'en' | 'ny'; conversationId?: string; agentId?: string | null };
+
+const ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
+const OUTPUT_RATE = 24_000;
+const DUCKED = 0.15;
+const CONFIRM_MS = 1500;
+const ECHO_TAIL_MS = 250; // sound still in the room after playback ends
+
+function encode(pcm: Int16Array): string {
+  const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  let s = '';
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s);
+}
+function decode(data: string): Float32Array<ArrayBuffer> {
+  const raw = atob(data);
+  const out = new Float32Array(raw.length >> 1);
+  for (let i = 0; i < out.length; i++) out[i] = (((raw.charCodeAt(i * 2) | (raw.charCodeAt(i * 2 + 1) << 8)) << 16) >> 16) / 32768;
+  return out;
+}
+
+/** Plays model audio gaplessly and can be silenced at once. */
+class Player {
+  private sources = new Set<AudioBufferSourceNode>();
+  private gain: GainNode;
+  private nextAt = 0;
+  constructor(private context: AudioContext) {
+    this.gain = context.createGain();
+    this.gain.connect(context.destination);
+  }
+  get playing() { return this.sources.size > 0; }
+  add(samples: Float32Array<ArrayBuffer>) {
+    if (!samples.length) return;
+    const buffer = this.context.createBuffer(1, samples.length, OUTPUT_RATE);
+    buffer.copyToChannel(samples, 0);
+    const source = this.context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.gain);
+    // A small lead absorbs network jitter at the start of a reply.
+    this.nextAt = Math.max(this.nextAt, this.context.currentTime + (this.playing ? 0 : 0.06));
+    source.start(this.nextAt);
+    this.nextAt += buffer.duration;
+    this.sources.add(source);
+    source.onended = () => this.sources.delete(source);
+  }
+  volume(v: number) { this.gain.gain.setTargetAtTime(v, this.context.currentTime, 0.02); }
+  clear() {
+    for (const s of this.sources) { s.onended = null; try { s.stop(); } catch { /* not started */ } }
+    this.sources.clear();
+    this.nextAt = 0;
+    this.volume(1);
+  }
+}
+
+export class LiveSession {
+  private socket?: WebSocket;
+  private context?: AudioContext;
+  private player?: Player;
+  private stream?: MediaStream;
+  private gate = new AudioGate();
+  private resampler?: Resampler;
+  private pending = new Int16Array(0);
+  private ready = false;
+  private ended = false;
+  private retries = 0;
+  private handle = '';
+  private userText = '';
+  private muxiText = '';
+  private confirm = 0;
+  private lastPlayed = 0;
+  private ticker = 0;
+  private state?: LiveState;
+  muted = false;
+
+  constructor(private options: LiveOptions, private on: LiveHandlers) {}
+
+  /** Must be called from a tap: browsers only unlock audio then. */
+  async start() {
+    this.setState('connecting');
+    try {
+      this.context = new AudioContext();
+      void this.context.resume();
+      // Ask for the microphone first; an idle Gemini socket is cut off after two minutes.
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      if (this.ended) return this.release();
+      this.player = new Player(this.context);
+      this.resampler = new Resampler(this.context.sampleRate);
+      await this.context.audioWorklet.addModule('/mic-worklet.js');
+      if (this.ended) return this.release();
+      const mic = new AudioWorkletNode(this.context, 'mic-capture', { numberOfOutputs: 0 });
+      mic.port.onmessage = (e: MessageEvent<Float32Array>) => this.capture(e.data);
+      this.context.createMediaStreamSource(this.stream).connect(mic);
+      document.addEventListener('visibilitychange', this.onHidden);
+      this.ticker = window.setInterval(() => { if (this.ready) this.setState(this.player?.playing ? 'speaking' : 'listening'); }, 100);
+      await this.connect();
+    } catch (e) {
+      this.end(friendly(e));
+    }
+  }
+
+  stop() { this.end(); }
+
+  private setState(state: LiveState) {
+    if (state === this.state) return;
+    this.state = state;
+    this.on.onState(state);
+  }
+
+  // The microphone must not keep running behind the user's back.
+  private onHidden = () => { if (document.hidden) this.end('Voice paused because the app went to the background.'); };
+
+  private async connect() {
+    const { token, model } = await requestLiveToken({ ...this.options, handle: this.handle || undefined });
+    if (this.ended) return;
+    const socket = new WebSocket(`${ENDPOINT}?access_token=${encodeURIComponent(token)}`);
+    this.socket = socket;
+    // The configuration is locked inside the token; the first frame only has to name the model.
+    socket.onopen = () => socket.send(JSON.stringify({ setup: { model: `models/${model}` } }));
+    // Frames arrive as Blobs. Chain them so audio never plays out of order.
+    let chain = Promise.resolve();
+    socket.onmessage = (e) => {
+      chain = chain.then(async () => {
+        const text = typeof e.data === 'string' ? e.data : await (e.data as Blob).text();
+        if (socket === this.socket && !this.ended) this.receive(JSON.parse(text));
+      }).catch(() => {});
+    };
+    socket.onclose = () => { if (socket === this.socket && !this.ended) void this.reconnect(); };
+  }
+
+  private async reconnect() {
+    this.ready = false;
+    this.socket = undefined;
+    if (this.retries++ >= 3) return this.end('The voice connection was lost. Tap the microphone to start again.');
+    this.setState('reconnecting');
+    await new Promise((r) => setTimeout(r, this.retries * 600));
+    if (this.ended) return;
+    try { await this.connect(); } catch (e) { this.end(friendly(e)); }
+  }
+
+  private receive(message: any) {
+    if (message.setupComplete) {
+      this.ready = true;
+      this.setState('listening');
+      return;
+    }
+    if (message.sessionResumptionUpdate?.resumable && message.sessionResumptionUpdate.newHandle) {
+      this.handle = message.sessionResumptionUpdate.newHandle;
+    }
+    if (message.goAway) {
+      const old = this.socket;
+      this.retries = 0;
+      void this.reconnect();
+      old?.close(1000);
+      return;
+    }
+    const content = message.serverContent;
+    if (!content) return;
+    this.retries = 0;
+    if (content.interrupted) {
+      clearTimeout(this.confirm);
+      this.player?.clear();
+      this.finishTurn();
+    }
+    if (content.inputTranscription?.text) {
+      // New speech after a reply means the previous exchange is over.
+      if (this.muxiText) this.finishTurn();
+      this.userText += content.inputTranscription.text;
+    }
+    if (content.outputTranscription?.text) this.muxiText += content.outputTranscription.text;
+    if (content.inputTranscription || content.outputTranscription) this.on.onCaption(this.userText.trim(), this.muxiText.trim());
+    for (const part of content.modelTurn?.parts ?? []) {
+      if (part.inlineData?.mimeType?.startsWith('audio/pcm')) this.player?.add(decode(part.inlineData.data));
+    }
+    if (content.turnComplete) this.finishTurn();
+  }
+
+  private finishTurn() {
+    const user = this.userText.trim();
+    const muxi = this.muxiText.trim();
+    this.userText = this.muxiText = '';
+    if (user || muxi) this.on.onTurn(user, muxi);
+  }
+
+  private capture(samples: Float32Array) {
+    const fresh = this.resampler!.push(samples);
+    const joined = new Int16Array(this.pending.length + fresh.length);
+    joined.set(this.pending);
+    joined.set(fresh, this.pending.length);
+    let at = 0;
+    for (; at + FRAME_SAMPLES <= joined.length; at += FRAME_SAMPLES) this.frame(joined.slice(at, at + FRAME_SAMPLES));
+    this.pending = joined.slice(at);
+  }
+
+  private frame(frame: Int16Array) {
+    if (!this.ready || this.socket?.readyState !== WebSocket.OPEN) return;
+    // Muting sends silence, which also stops Gemini closing an idle session.
+    if (this.muted) return this.send(new Int16Array(frame.length));
+    const now = performance.now();
+    if (this.player?.playing) this.lastPlayed = now;
+    const result = this.gate.push(frame, this.lastPlayed > 0 && now - this.lastPlayed < ECHO_TAIL_MS);
+    if (result.opened) {
+      // Go quiet immediately; Gemini confirms with `interrupted`. If it was only a cough, carry on.
+      this.player?.volume(DUCKED);
+      clearTimeout(this.confirm);
+      this.confirm = window.setTimeout(() => this.player?.volume(1), CONFIRM_MS);
+    }
+    for (const f of result.send) this.send(f);
+  }
+
+  private send(pcm: Int16Array) {
+    this.socket!.send(JSON.stringify({ realtimeInput: { audio: { data: encode(pcm), mimeType: 'audio/pcm;rate=16000' } } }));
+  }
+
+  private end(error?: string) {
+    if (this.ended) return;
+    this.ended = true;
+    this.finishTurn();
+    this.release();
+    this.setState('closed');
+    this.on.onEnd(error);
+  }
+
+  private release() {
+    clearInterval(this.ticker);
+    clearTimeout(this.confirm);
+    document.removeEventListener('visibilitychange', this.onHidden);
+    this.player?.clear();
+    this.stream?.getTracks().forEach((t) => t.stop());
+    if (this.socket && this.socket.readyState < WebSocket.CLOSING) this.socket.close(1000);
+    if (this.context && this.context.state !== 'closed') void this.context.close();
+  }
+}
+
+function friendly(e: unknown): string {
+  const name = e instanceof DOMException ? e.name : '';
+  if (name === 'NotAllowedError') return 'Muxi needs microphone access. Allow it in your device settings, then try again.';
+  if (name === 'NotFoundError') return 'No microphone was found on this device.';
+  if (name === 'NotReadableError') return 'Another app is using the microphone. Close it and try again.';
+  return e instanceof Error ? e.message : 'Voice could not start. Please try again.';
+}
