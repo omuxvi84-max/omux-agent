@@ -43,20 +43,32 @@ PostgreSQL (SQLAlchemy/Alembic) and Redis (cache, Celery broker and result backe
 The backend lives in `backend/` and uses **uv** as its single Python package manager (`requires-python = ">=3.12"`). From `backend/`:
 
 ```bash
+# From the repository root, start local PostgreSQL and Redis
+docker compose -f infrastructure/docker/docker-compose.yml up -d
+
+# From backend/, install dependencies, migrate, and serve
 uv sync --group dev
+uv run alembic upgrade head
 uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Quality checks:
+Start the Celery worker and Beat scheduler from the repository root:
 
 ```bash
-uv run python -m compileall -q app tests
+PYTHONPATH=backend python -m workers.task_worker.main
+PYTHONPATH=backend python -m workers.scheduler.main
+```
+
+Quality checks (from `backend/`):
+
+```bash
+uv run python -m compileall -q app tests ../workers/task_worker/main.py ../workers/scheduler/main.py
 uv run pytest
 uv run ruff check .
 uv run ruff format --check .
 ```
 
-Settings are loaded from environment variables and the repository-root `.env`; see `.env.example` for supported keys. No PostgreSQL or Redis connection is opened until those integrations are implemented.
+Settings are loaded from environment variables and the repository-root `.env`; see `.env.example` for supported keys. `/api/v1/health/ready` reports the live state of PostgreSQL and Redis rather than assuming availability.
 
 ## Verification for this step
 

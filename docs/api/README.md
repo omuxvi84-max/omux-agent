@@ -13,7 +13,7 @@ Source-of-truth contract definitions belong in `packages/api-contracts`; keep th
 | --- | --- | --- |
 | `GET` | `/` | Basic service information (`name`, `environment`, `api_version`, `api_prefix`, `status`) |
 | `GET` | `/api/v1/health` | Liveness (`status`, `name`, `environment`, `api_version`, `timestamp`) |
-| `GET` | `/api/v1/health/ready` | Startup (`startup_complete`) and dependency integration state (`dependencies`), `503` before startup completes |
+| `GET` | `/api/v1/health/ready` | Startup (`startup_complete`) and live PostgreSQL/Redis state (`dependencies`): `200 ready`, `503 degraded`, or `503 starting` |
 
 Error responses use a consistent envelope: `{"error": {"code": "...", "message": "..."}, "path": "..."}`. Credential-like values are never echoed in responses.
 

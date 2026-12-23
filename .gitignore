@@ -69,6 +69,8 @@ captures/
 *.seed
 .docker/
 docker-compose.override.yml
+celerybeat-schedule*
+*.sqlite3
 
 # ---------------------------------------------------------------------------
 # Editors, OS, and generated files

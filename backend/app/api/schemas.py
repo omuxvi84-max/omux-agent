@@ -32,14 +32,14 @@ class DependencyStatus(BaseModel):
     """Readiness detail for an external dependency."""
 
     name: Literal["postgresql", "redis"]
-    status: Literal["not_integrated", "healthy", "unhealthy"]
+    status: Literal["healthy", "unhealthy"]
     detail: str
 
 
 class ReadinessResponse(BaseModel):
     """Readiness response distinguishing app startup from dependency integration."""
 
-    status: Literal["ready", "starting"]
+    status: Literal["ready", "starting", "degraded"]
     name: str
     environment: str
     api_version: str

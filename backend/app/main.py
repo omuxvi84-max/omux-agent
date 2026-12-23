@@ -14,14 +14,21 @@ from app.api.router import api_router
 from app.api.schemas import ServiceInfo
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
+from app.core.redis import RedisClient
+from app.database.session import Database
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Log startup/shutdown and mark lifecycle state; no external connections yet."""
+    """Initialize infrastructure clients, mark startup state, and release them on exit."""
     settings: Settings = app.state.settings
+    database = Database(settings.database_dsn.get_secret_value())
+    redis_client = RedisClient(settings.redis_url.get_secret_value())
+    app.state.database = database
+    app.state.redis = redis_client
+    app.state.started_at = datetime.now(UTC)
     logger.info(
         "application_startup",
         extra={
@@ -30,12 +37,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             "api_prefix": settings.api_prefix,
             "database": settings.database_display_url,
             "redis": settings.redis_display_url,
+            "celery_broker": settings.celery_broker_display_url,
+            "celery_result_backend": settings.celery_result_display_url,
         },
     )
-    app.state.started_at = datetime.now(UTC)
     try:
         yield
     finally:
+        redis_client.close()
+        database.dispose()
         logger.info("application_shutdown", extra={"service": settings.app_name})
 
 

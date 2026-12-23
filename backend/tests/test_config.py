@@ -48,6 +48,8 @@ def test_environment_variables_override_defaults(monkeypatch: pytest.MonkeyPatch
         ({"api_version": "1"}, "api_version"),
         ({"database_url": "mysql://user:pass@localhost/db"}, "database_url"),
         ({"redis_url": "http://localhost:6379"}, "redis_url"),
+        ({"celery_broker_url": "amqp://localhost"}, "Redis URLs"),
+        ({"celery_result_backend": "http://localhost:6379"}, "Redis URLs"),
     ],
 )
 def test_invalid_configuration_fails_at_startup(
@@ -64,15 +66,34 @@ def test_production_rejects_debug_weak_credentials_and_insecure_redis() -> None:
     with pytest.raises(ValidationError, match="Database credentials"):
         make_settings(environment="production")
 
-    with pytest.raises(ValidationError, match="TLS"):
-        make_settings(environment="production", postgres_password="strong")
+    tls_urls = {
+        "redis_url": "rediss://cache.example.com:6380/0",
+        "celery_broker_url": "rediss://cache.example.com:6380/1",
+        "celery_result_backend": "rediss://cache.example.com:6380/2",
+    }
+    for field in tls_urls:
+        with pytest.raises(ValidationError, match="TLS"):
+            make_settings(
+                environment="production",
+                postgres_password="strong",
+                **{**tls_urls, field: tls_urls[field].replace("rediss://", "redis://")},
+            )
 
-    valid = make_settings(
-        environment="production",
-        postgres_password="strong",
-        redis_url="rediss://cache.example.com:6380/0",
-    )
+    valid = make_settings(environment="production", postgres_password="strong", **tls_urls)
     assert valid.environment == "production"
+
+
+def test_celery_url_defaults_and_masking() -> None:
+    settings = make_settings(
+        celery_broker_url="rediss://:broker-secret@broker.internal:6380/1",
+        celery_result_backend="rediss://:result-secret@broker.internal:6380/2",
+    )
+    assert settings.celery_broker_url.get_secret_value().endswith("/1")
+    assert settings.celery_result_backend.get_secret_value().endswith("/2")
+    assert "broker-secret" not in settings.celery_broker_display_url
+    assert "result-secret" not in settings.celery_result_display_url
+    assert "broker-secret" not in repr(settings)
+    assert "result-secret" not in repr(settings)
 
 
 def test_database_dsn_construction_and_credential_masking() -> None:

@@ -28,6 +28,11 @@ def _masked_url(parsed: ParseResult) -> str:
     return f"{parsed.scheme}://{user}:***@{parsed.hostname}{port}{parsed.path}"
 
 
+def mask_secret_url(value: SecretStr) -> str:
+    """Return a credential-masked representation of a secret URL for logs."""
+    return _masked_url(urlparse(value.get_secret_value()))
+
+
 class Settings(BaseSettings):
     """Validated application settings sourced from the environment and repo-root .env.
 
@@ -52,7 +57,6 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     # PostgreSQL: DATABASE_URL optionally overrides the structured connection fields.
-    # No connection is opened by this configuration object.
     database_url: SecretStr | None = None
     postgres_host: str = Field(default="localhost", min_length=1)
     postgres_port: int = Field(default=5432, ge=1, le=65535)
@@ -60,8 +64,14 @@ class Settings(BaseSettings):
     postgres_user: str = Field(default="omux", min_length=1)
     postgres_password: SecretStr = Field(default_factory=lambda: SecretStr(""))
 
-    # Redis: cache and Celery broker/result backend (not connected in this step).
+    # Redis cache and Celery broker/result backend.
     redis_url: SecretStr = Field(default_factory=lambda: SecretStr("redis://localhost:6379/0"))
+    celery_broker_url: SecretStr = Field(
+        default_factory=lambda: SecretStr("redis://localhost:6379/1")
+    )
+    celery_result_backend: SecretStr = Field(
+        default_factory=lambda: SecretStr("redis://localhost:6379/2")
+    )
 
     @field_validator("api_version")
     @classmethod
@@ -96,12 +106,12 @@ class Settings(BaseSettings):
             raise ValueError("DATABASE_URL must be a postgresql:// (or postgresql+psycopg://) URL")
         return value
 
-    @field_validator("redis_url")
+    @field_validator("redis_url", "celery_broker_url", "celery_result_backend")
     @classmethod
-    def validate_redis_url(cls, value: SecretStr) -> SecretStr:
+    def validate_redis_urls(cls, value: SecretStr) -> SecretStr:
         parsed = urlparse(value.get_secret_value())
         if parsed.scheme not in REDIS_SCHEMES or not parsed.hostname:
-            raise ValueError("REDIS_URL must be a redis:// or rediss:// URL")
+            raise ValueError("Redis URLs must use redis:// or rediss:// with a hostname")
         return value
 
     @model_validator(mode="after")
@@ -111,8 +121,13 @@ class Settings(BaseSettings):
                 raise ValueError("DEBUG must be false in production")
             if self.database_url is None and not self.postgres_password.get_secret_value():
                 raise ValueError("Database credentials must be configured in production")
-            if self.redis_url.get_secret_value().startswith("redis://"):
-                raise ValueError("REDIS_URL must use TLS (rediss://) in production")
+            for name, value in (
+                ("REDIS_URL", self.redis_url),
+                ("CELERY_BROKER_URL", self.celery_broker_url),
+                ("CELERY_RESULT_BACKEND", self.celery_result_backend),
+            ):
+                if value.get_secret_value().startswith("redis://"):
+                    raise ValueError(f"{name} must use TLS (rediss://) in production")
         return self
 
     @property
@@ -136,7 +151,7 @@ class Settings(BaseSettings):
     def database_display_url(self) -> str:
         """Credential-masked PostgreSQL endpoint safe for diagnostics and logs."""
         if self.database_url is not None:
-            return _masked_url(urlparse(self.database_url.get_secret_value()))
+            return mask_secret_url(self.database_url)
         return (
             f"postgresql+psycopg://{self.postgres_user}:***@"
             f"{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
@@ -145,7 +160,17 @@ class Settings(BaseSettings):
     @property
     def redis_display_url(self) -> str:
         """Credential-masked Redis endpoint safe for diagnostics and logs."""
-        return _masked_url(urlparse(self.redis_url.get_secret_value()))
+        return mask_secret_url(self.redis_url)
+
+    @property
+    def celery_broker_display_url(self) -> str:
+        """Credential-masked Celery broker endpoint safe for diagnostics and logs."""
+        return mask_secret_url(self.celery_broker_url)
+
+    @property
+    def celery_result_display_url(self) -> str:
+        """Credential-masked Celery result backend endpoint safe for diagnostics and logs."""
+        return mask_secret_url(self.celery_result_backend)
 
 
 @lru_cache(maxsize=1)

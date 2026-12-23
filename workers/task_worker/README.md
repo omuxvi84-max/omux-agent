@@ -1,7 +1,11 @@
 # Celery task worker
 
-**Planned stack:** Python + Celery, consuming from Redis.
+**Stack:** Python + Celery, consuming from the configured Redis broker via `app.core.celery.celery_app`.
 
-This directory will contain the worker entrypoint, task registrations, retry/idempotency conventions, and worker-specific configuration. Long-running and deferred operations are executed here rather than inside API request handlers.
+Start from the repository root:
 
-No tasks, dependencies, or execution logic are implemented in Phase 1, Step 1.
+```bash
+PYTHONPATH=backend python -m workers.task_worker.main
+```
+
+The shared Celery app registers the baseline `omux.health.ping` task for verifying worker/broker operation. Domain tasks, retries, and idempotency conventions are added in later steps; no autonomous execution is implemented yet.

@@ -5,6 +5,8 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.core.redis import RedisClient
+from app.database.session import Database
 from app.main import create_app
 from tests.conftest import make_settings
 
@@ -22,15 +24,21 @@ def test_application_factory_wires_settings_and_routes() -> None:
     assert {"/", "/api/v1/health", "/api/v1/health/ready"} <= paths
 
 
-def test_lifecycle_marks_started_at() -> None:
+def test_lifecycle_initializes_and_releases_infrastructure() -> None:
     app = create_app(make_settings())
     assert app.state.started_at is None
 
     with TestClient(app):
+        assert isinstance(app.state.database, Database)
+        assert isinstance(app.state.redis, RedisClient)
         assert app.state.started_at is not None
         started_at = app.state.started_at
+        released: list[str] = []
+        app.state.database.dispose = lambda: released.append("database")
+        app.state.redis.close = lambda: released.append("redis")
 
     assert app.state.started_at == started_at
+    assert released == ["redis", "database"]
 
 
 def test_not_found_returns_consistent_error_envelope(client: TestClient) -> None:

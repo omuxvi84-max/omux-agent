@@ -59,6 +59,7 @@ Decisions are recorded here in brief; significant future choices should be appen
 - **ADR-002 — Modular monolith backend with separate workers:** One FastAPI service plus Celery workers/scheduler avoids premature service splitting while allowing independent scaling of async jobs.
 - **ADR-003 — Environment-based configuration:** All environment-specific values come from environment variables (template in `.env.example`), keeping secrets out of source control.
 - **ADR-004 — Contract-first shared packages:** `api-contracts`, `shared-schemas`, and `sdk` centralize interface definitions so clients and server evolve together.
+- **ADR-005 — Truthful dependency readiness:** `/api/v1/health/ready` performs live PostgreSQL (`SELECT 1`) and Redis (`PING`) checks and distinguishes startup state from dependency health; readiness never reports a dependency as healthy without a successful check, and infrastructure failures do not prevent liveness.
 
 ## Non-goals for Step 1
 
