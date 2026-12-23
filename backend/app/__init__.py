@@ -1,1 +1,0 @@
-"""OMUX Agent backend application."""
