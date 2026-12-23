@@ -5,7 +5,20 @@ report=""; failed=0
 trap 'echo "::notice title=Android report::$report"' EXIT
 note() { report+="$1%0A"; echo "$1"; }
 screen() { adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null || true; }
-wait_for() { for _ in $(seq 40); do screen | grep -q "$1" && return 0; sleep 2; done; return 1; }
+centre() { grep -oE 'bounds="[^"]+"' | grep -oE '[0-9]+' | tr '\n' ' ' | awk '{print int(($1+$3)/2), int(($2+$4)/2)}'; }
+wait_for() {
+  local now
+  for _ in $(seq 40); do
+    now=$(screen)
+    grep -q "$1" <<<"$now" && return 0
+    # The emulator's own launcher sometimes hangs and its dialog covers the app.
+    if grep -q "Launcher isn't responding\|System UI isn't responding" <<<"$now"; then
+      adb shell input tap $(tr '>' '\n' <<<"$now" | grep 'text="Wait"' | centre)
+    fi
+    sleep 2
+  done
+  return 1
+}
 check() { if wait_for "$2"; then note "PASS  $1"; else note "FAIL  $1. On screen: $(screen | grep -oE '(text|content-desc)="[^"]+"' | head -12 | tr '\n' ' ')"; failed=1; fi; }
 tap() { # centre of the last node whose text or description matches
   local b; b=$(screen | tr '>' '\n' | grep -E "(text|content-desc)=\"$1\"" | tail -1 | grep -oE 'bounds="[^"]+"' | grep -oE '[0-9]+' | tr '\n' ' ')
