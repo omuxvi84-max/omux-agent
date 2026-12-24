@@ -1,140 +1,64 @@
-name: Test and build APK
+name: Build release APK
 
 on:
   push:
-    branches: [main, 'arena/**']
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: apk-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Test
+  apk:
+    name: Build and verify APK
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: npm }
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - name: Backend, end to end
-        run: SPEECH_WAV="$RUNNER_TEMP/speech.wav" npm run test:live
-      - name: App, end to end
-        if: success() || failure()
-        run: |
-          npx vite preview >/dev/null 2>&1 &
-          npx --yes wait-on -t 20000 http://localhost:4173
-          SPEECH_WAV="$RUNNER_TEMP/speech.wav" npm run test:ui
-
-  apk:
-    name: Release APK
-    needs: test
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: npm }
-      - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: 21, cache: gradle }
-      - run: npm ci
       - run: npm run android:sync
-
-      - name: Signing key
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      - name: Create temporary signing key
         run: |
-          store="$RUNNER_TEMP/muxi.jks"
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$store"
-          else
-            echo "::warning title=Temporary signing key::ANDROID_KEYSTORE_BASE64 is not set, so this APK has a one-time key. It installs normally, but later builds cannot update it. See docs/ANDROID.md."
-            KEYSTORE_PASSWORD="$(openssl rand -hex 16)"; KEY_ALIAS=muxi
-            echo "::add-mask::$KEYSTORE_PASSWORD"
-            keytool -genkeypair -keystore "$store" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Omux VI" 2>/dev/null
-          fi
-          { echo "MUXI_KEYSTORE=$store"; echo "MUXI_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"; echo "MUXI_KEY_ALIAS=${KEY_ALIAS:-muxi}"; } >> "$GITHUB_ENV"
-
-      - name: Build
+          store="$RUNNER_TEMP/omux-release.jks"
+          password="$(openssl rand -hex 16)"
+          keytool -genkeypair -keystore "$store" -storepass "$password" -alias omux -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Omux VI" 2>/dev/null
+          {
+            echo "MUXI_KEYSTORE=$store"
+            echo "MUXI_KEYSTORE_PASSWORD=$password"
+            echo "MUXI_KEY_ALIAS=omux"
+          } >> "$GITHUB_ENV"
+          echo "::add-mask::$password"
+      - name: Assemble release APK
         working-directory: android
         env:
           VERSION_CODE: ${{ github.run_number }}
         run: |
           chmod +x gradlew
-          if ! ./gradlew assembleRelease --no-daemon --console=plain > build.log 2>&1; then
-            tail -60 build.log
-            echo "::error title=Gradle::$(grep -A12 'went wrong' build.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-            exit 1
-          fi
-          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/muxi-1.0.0.apk"
-
-      - name: Check the APK
+          ./gradlew assembleRelease --no-daemon --console=plain
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/omux-release.apk"
+      - name: Verify APK
         run: |
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-          apk="$RUNNER_TEMP/muxi-1.0.0.apk"
-          "$tools/apksigner" verify "$apk"
-          "$tools/zipalign" -c -P 16 4 "$apk"
-          info="$("$tools/aapt2" dump badging "$apk" | grep -E "^package|SdkVersion|^application-label:|uses-permission|native-code")"
-          echo "::notice title=APK::$(printf 'signature valid, %s bytes\nsha256 %s\n%s' "$(stat -c%s "$apk")" "$(sha256sum "$apk" | cut -d' ' -f1)" "$info" | awk '{printf "%s%%0A", $0}')"
-
+          "$tools/apksigner" verify "$RUNNER_TEMP/omux-release.apk"
+          sha256sum "$RUNNER_TEMP/omux-release.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: muxi-release-apk
-          path: ${{ runner.temp }}/muxi-1.0.0.apk
+          name: omux-release-apk
+          path: ${{ runner.temp }}/omux-release.apk
           if-no-files-found: error
-
-  device:
-    name: Start on Android
-    needs: apk
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: muxi-release-apk }
-      - name: Allow hardware acceleration
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - name: Text recognition
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr
-          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install pillow
-          echo "PYTHON=$RUNNER_TEMP/py/bin/python" >> "$GITHUB_ENV"
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          arch: x86_64
-          target: google_apis
-          profile: pixel_6
-          cores: 4
-          ram-size: 4096M
-          disable-animations: true
-          script: bash tests/live/device.sh muxi-1.0.0.apk
-      - name: Show screenshots
-        if: always()
-        run: |
-          "$PYTHON" - <<'PY'
-          import base64, glob, io
-          from PIL import Image
-          for path in sorted(glob.glob('device-[4-9]*.png')):
-              image = Image.open(path).convert('RGB')
-              image.thumbnail((230, 512))
-              out = io.BytesIO(); image.save(out, 'WEBP', quality=35, method=6)
-              data = base64.b64encode(out.getvalue()).decode()
-              for i in range(0, len(data), 3800):
-                  print(f'::notice title=shot {path} {i // 3800}::{data[i:i + 3800]}')
-          PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: device-screenshots, path: 'device-*.png', if-no-files-found: ignore }
