@@ -20,7 +20,7 @@ async function account(label: string) {
   const call = (path: string, method: string, body?: Row) => fetch(`${GATEWAY_URL}/${path}`, {
     method, headers: { Authorization: `Bearer ${token}`, apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
   });
-  const chat = async (body: Row) => {
+  const once = async (body: Row) => {
     const started = Date.now();
     const res = await call('chat', 'POST', body);
     if (!res.ok) throw new Error(`chat returned ${res.status}: ${await res.text()}`);
@@ -37,6 +37,14 @@ async function account(label: string) {
     }
     if (!out.message?.content && !out.error) throw new Error(`the answer ended without a result after ${Math.round((Date.now() - started) / 1000)} s: ${seen.join(', ')}`);
     return out;
+  };
+  // Providers limit requests per minute. Do what the app tells people: wait, then try once more.
+  const chat = async (body: Row) => {
+    const out = await once(body);
+    if (!/usage limit|busy or unavailable/.test(out.error)) return out;
+    say(`RETRY after a minute: ${out.error}`);
+    await sleep(65_000);
+    return once(out.conversationId ? { ...body, content: undefined, attachments: undefined, conversationId: out.conversationId, regenerate: true } : body);
   };
   return { db, email, password, id: data.user!.id, call, chat };
 }
