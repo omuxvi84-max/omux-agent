@@ -25,14 +25,17 @@ async function account(label: string) {
     const res = await call('chat', 'POST', body);
     if (!res.ok) throw new Error(`chat returned ${res.status}: ${await res.text()}`);
     const out = { conversationId: '', deltas: 0, firstMs: 0, tools: [] as Row[], message: null as Row | null, error: '' };
+    const seen: string[] = [];
     for await (const raw of sseData(res.body!)) {
       const e = JSON.parse(raw);
+      if (seen.at(-1) !== e.type) seen.push(e.type);
       if (e.type === 'ready') out.conversationId = e.conversationId;
       if (e.type === 'delta') { out.deltas++; out.firstMs ||= Date.now() - started; }
       if (e.type === 'tool') out.tools.push(e);
       if (e.type === 'done') out.message = e.message;
       if (e.type === 'error') out.error = e.error;
     }
+    if (!out.message?.content && !out.error) throw new Error(`the answer ended without a result after ${Math.round((Date.now() - started) / 1000)} s: ${seen.join(', ')}`);
     return out;
   };
   return { db, email, password, id: data.user!.id, call, chat };
@@ -141,7 +144,7 @@ try {
   await group('Memory with approval', async () => {
     const ask = await a.chat({ content: 'Please remember that I am allergic to peanuts.' });
     const pending = must(await a.db.from('approvals').select('*').eq('status', 'pending'));
-    check('agent asks before saving, once', pending.length === 1 && /peanut/i.test(pending[0].summary), { pending: pending.map((p) => p.summary), tools: ask.tools, reply: ask.message?.content || ask.error });
+    check('agent asks before saving, once', pending.length === 1 && /peanut/i.test(pending[0].summary) && ask.message?.status === 'complete', { pending: pending.map((p) => p.summary), tools: ask.tools, reply: ask.message?.content || ask.error });
     check('nothing is saved yet', must(await a.db.from('memories').select('id')).length === 0);
     check('approval saves it', must(await a.db.rpc('resolve_approval', { approval_id: pending[0].id, approve: true })) === 'completed');
     check('approval cannot run twice', (await a.db.rpc('resolve_approval', { approval_id: pending[0].id, approve: true })).error);

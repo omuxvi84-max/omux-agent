@@ -33,6 +33,24 @@ field() { # centre of the nth text field
   [ -n "$b" ] || { note "FAIL  text field $1 not found"; failed=1; return; }
   set -- $b; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 1
 }
+# The same by sight, for screens the app opened itself. See see.py.
+see() { adb exec-out screencap -p > now.png; "${PYTHON:-python3}" tests/live/see.py now.png "$@"; }
+check_seen() { # name, then any of these phrases
+  local name=$1 phrase; shift
+  for _ in $(seq 20); do
+    for phrase in "$@"; do see "$phrase" >/dev/null && { note "PASS  $name"; return; }; done
+    sleep 2
+  done
+  note "FAIL  $name. Seen: $(see)"; failed=1
+}
+tap_seen() { # scrolls down when the phrase is below the fold
+  local at
+  for _ in $(seq 6); do
+    at=$(see "$1") && { adb shell input tap $at; sleep 2; return; }
+    adb shell input swipe 540 1800 540 1000 400; sleep 2
+  done
+  note "FAIL  could not see $1. Seen: $(see)"; failed=1
+}
 # A freshly booted emulator is slow; "isn't responding" dialogs would cover the app.
 adb wait-for-device
 adb shell settings put global hide_error_dialogs 1
@@ -54,19 +72,19 @@ shot 3-home
 tap 'Talk to Muxi'
 check "asks for the microphone" 'record audio'
 tap 'While using the app'
-sleep 8; shot 4-voice
-check "live voice connects" 'Listening\|Speaking\|Microphone'
-adb shell input keyevent 4
-sleep 3
-now=$(screen)
-if grep -q 'Attach files' <<<"$now" && ! grep -q 'End voice chat' <<<"$now"; then note "PASS  back closes voice"; else note "FAIL  back closes voice. On screen: $(texts)"; failed=1; fi
-shot 5-after-back
-tap 'Open menu'; sleep 2; shot 6-menu
-tap 'Settings'; sleep 2; shot 7-settings
-tap 'Delete account'
-field 2; adb shell input text DELETE; adb shell input keyevent 66
-check "account deleted" 'Welcome back'
-shot 8-end
+check_seen "live voice connects" 'listening' 'speaking'
+shot 4-voice
+adb shell input keyevent 4; sleep 2
+check_seen "back closes voice" 'how can i help'
+tap 'Open menu'; sleep 1
+tap_seen 'settings'
+check_seen "settings open" 'signed in as' 'personality' 'your name'
+shot 5-settings
+tap_seen 'delete account'
+adb shell input text DELETE; sleep 2; shot 6-delete
+adb shell input keyevent 66
+check_seen "account deleted" 'welcome back'
+shot 7-end
 crash=$(adb logcat -d | grep -A2 'FATAL EXCEPTION' | grep 'Process: com.omuxvi.muxi' | head -5)
 [ -z "$crash" ] && note "PASS  no crashes" || { note "FAIL  crash: $crash"; failed=1; }
 [ $failed = 0 ] || note "Log: $(adb logcat -d --pid="$(adb shell pidof com.omuxvi.muxi)" | grep -E " [EW] " | cut -c20-200 | tail -12 | sed 's/%/%25/g' | tr '
