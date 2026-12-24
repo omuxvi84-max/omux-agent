@@ -75,7 +75,7 @@ tap 'While using the app'
 check_seen "live voice connects" 'listening' 'speaking'
 shot 4-voice
 adb shell input keyevent 4; sleep 2
-check_seen "back closes voice" 'how can i help'
+check_seen "back closes voice" 'deepthink' 'message muxi'
 tap 'Open menu'; sleep 1
 tap_seen 'settings'
 check_seen "settings open" 'signed in as' 'personality' 'your name'
