@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { Check, Pencil, Pin, PinOff, Plus, Trash2, X } from 'lucide-react';
+import { Check, Pencil, Pin, PinOff, Plus, Square, Trash2, Volume2, X } from 'lucide-react';
 import { deleteAccount, ok, openFile, removeFile, userId } from '../lib/api';
+import { DEFAULT_VOICE, READING_VOICES } from '../lib/config';
+import { readAloud } from '../lib/speech';
 import { supabase } from '../lib/supabase';
 import type { Agent, Memory, Prefs, StoredFile, Task } from '../lib/types';
 import { useTable } from '../lib/useTable';
@@ -142,6 +144,18 @@ function Settings({ notify, prefs, setPrefs, email }: Common & { prefs: Prefs; s
     if (!edited.current || next === saved) return;
     if (await attempt(notify, async () => ok(await supabase.from('profiles').upsert({ user_id: await userId(), display_name: next || null }).select()))) setSaved(next);
   };
+  const readingVoice = prefs.readingVoice ?? DEFAULT_VOICE;
+  const [playing, setPlaying] = useState(false);
+  const player = useRef<AbortController | null>(null);
+  useEffect(() => () => player.current?.abort(), []);
+  const sample = async () => {
+    player.current?.abort();
+    if (playing) return setPlaying(false);
+    const control = player.current = new AbortController();
+    setPlaying(true);
+    await attempt(notify, () => readAloud("Hello, I'm Muxi. This is how I sound when I read an answer to you.", { voice: readingVoice, rate: prefs.readingRate, signal: control.signal }));
+    if (player.current === control) setPlaying(false);
+  };
   // Saved while typing, and at once if the sheet closes first.
   const latest = useRef(saveName);
   latest.current = saveName;
@@ -150,7 +164,10 @@ function Settings({ notify, prefs, setPrefs, email }: Common & { prefs: Prefs; s
   return <div className="fields">
     <label>Your name<input value={name} maxLength={100} autoComplete="name" onChange={(e) => { edited.current = true; setName(e.target.value); }} /></label>
     <label>How Muxi talks<select value={prefs.personality ?? 'balanced'} onChange={(e) => setPrefs({ personality: e.target.value })}>{Object.entries(PERSONALITIES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-    <label>Voice<select value={prefs.voice ?? 'Aoede'} onChange={(e) => setPrefs({ voice: e.target.value })}>{VOICES.map((v) => <option key={v}>{v}</option>)}</select></label>
+    <label>Live voice<select value={prefs.voice ?? 'Aoede'} onChange={(e) => setPrefs({ voice: e.target.value })}>{VOICES.map((v) => <option key={v}>{v}</option>)}</select></label>
+    <label>Reading voice<select value={readingVoice} onChange={(e) => setPrefs({ readingVoice: e.target.value })}>{Object.entries(READING_VOICES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+    <label>Reading speed<select value={prefs.readingRate ?? 1} onChange={(e) => setPrefs({ readingRate: Number(e.target.value) })}><option value={0.85}>Slower</option><option value={1}>Normal</option><option value={1.2}>Faster</option></select></label>
+    <button className="secondary" onClick={() => void sample()}>{playing ? <Square /> : <Volume2 />} {playing ? 'Stop' : 'Hear this voice'}</button>
     <label className="switch">Use memory in chats<input type="checkbox" role="switch" checked={prefs.memoryEnabled !== false} onChange={(e) => setPrefs({ memoryEnabled: e.target.checked })} /></label>
     <hr />
     <p className="note">Signed in as {email}</p>

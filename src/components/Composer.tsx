@@ -68,9 +68,10 @@ export default function Composer({ name, busy, think, search, setThink, setSearc
         <span className="grow" />
         <button type="button" className="icon" aria-label="Attach files" onClick={() => picker.current!.click()}><Plus /></button>
         <input ref={picker} type="file" hidden multiple accept={FILE_ACCEPT} onChange={(e) => { const picked = [...e.target.files!]; e.target.value = ''; void add(picked); }} />
-        {busy ? <button type="button" className="send" aria-label="Stop" onClick={onStop}><Square fill="currentColor" size={14} /></button>
-          : ready || uploading ? <button className="send" aria-label="Send" disabled={!ready}><ArrowUp /></button>
-            : <button type="button" className="send" aria-label="Talk to Muxi" onClick={onVoice}><AudioLines /></button>}
+        {/* Separate keys: reusing one element would turn Stop into Send in the middle of a tap and send again. */}
+        {busy ? <button key="stop" type="button" className="send" aria-label="Stop" onClick={onStop}><Square fill="currentColor" size={14} /></button>
+          : ready || uploading ? <button key="send" className="send" aria-label="Send" disabled={!ready}><ArrowUp /></button>
+            : <button key="talk" type="button" className="send" aria-label="Talk to Muxi" onClick={onVoice}><AudioLines /></button>}
       </div>
     </form>
   );

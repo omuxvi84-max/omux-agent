@@ -177,7 +177,7 @@ export function useChat(notify: (text: string) => void) {
   }, [load, notify]);
 
   return {
-    conversationId: view.conversationId, messages, status, loading, hasOlder,
+    viewKey: view.key, conversationId: view.conversationId, messages, status, loading, hasOlder,
     busy: streams.has(view.key), open, send, retry, stop, addSpoken,
     loadOlder: () => { if (view.conversationId && messages[0]) void load(view.conversationId, view.key, messages[0].seq); },
   };

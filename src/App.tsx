@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as Native } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { TextToSpeech } from '@capacitor-community/text-to-speech';
 import { ArrowDown, Bot, Brain, CheckSquare, Folder, MessageCirclePlus, MoreHorizontal, Pencil, Pin, PinOff, Search, Settings, Trash2 } from 'lucide-react';
 import Composer from './components/Composer';
 import Logo from './components/Logo';
@@ -9,6 +8,7 @@ import MessageItem from './components/MessageItem';
 import Panels, { type PanelName } from './components/Panels';
 import Voice from './components/Voice';
 import { ok, savePrefs } from './lib/api';
+import { readAloud, spoken } from './lib/speech';
 import { supabase } from './lib/supabase';
 import type { Agent, Approval, Conversation, Message, Prefs } from './lib/types';
 import { useChat } from './lib/useChat';
@@ -51,7 +51,14 @@ export default function App() {
   const [search, setSearch] = useState(false);
   const [filter, setFilter] = useState('');
   const [menu, setMenu] = useState<string | null>(null);
-  const [speaking, setSpeaking] = useState('');
+  const [reading, setReading] = useState<{ id: string; phase: 'loading' | 'playing' } | null>(null);
+  const [offline, setOffline] = useState(!navigator.onLine);
+  useEffect(() => {
+    const update = () => setOffline(!navigator.onLine);
+    addEventListener('online', update);
+    addEventListener('offline', update);
+    return () => { removeEventListener('online', update); removeEventListener('offline', update); };
+  }, []);
   const [deciding, setDeciding] = useState('');
 
   const current = conversations.rows.find((c) => c.id === chat.conversationId);
@@ -60,17 +67,22 @@ export default function App() {
   const agent = chat.conversationId ? agents.rows.find((a) => a.id === current?.agent_id) : fallback;
   const name = agent && !agent.is_default ? agent.name : 'Muxi';
 
-  const hush = useCallback(() => { setSpeaking(''); void TextToSpeech.stop().catch(() => {}); }, []);
+  const reader = useRef<AbortController | null>(null);
+  const hush = useCallback(() => { reader.current?.abort(); reader.current = null; setReading(null); }, []);
+  useEffect(() => hush, [hush]);
   const open = useCallback((id: string | null) => { hush(); setDrawer(false); setMenu(null); chat.open(id); }, [chat.open, hush]);
+  const readingId = reading?.id;
+  const { readingVoice, readingRate } = prefs;
   const speak = useCallback(async (m: Message) => {
-    if (speaking === m.id) return hush();
+    if (readingId === m.id) return hush();
     hush();
-    setSpeaking(m.id);
-    const plain = m.content.replace(/```[\s\S]*?```/g, ' ').replace(/\[(\d+)\]|【[^】]*】/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_#`>|]/g, '');
-    // Android refuses more than about 4,000 characters at once.
-    await TextToSpeech.speak({ text: plain.slice(0, 3900), lang: 'en-US' }).catch(() => notify('This device has no voice for reading aloud.'));
-    setSpeaking((now) => (now === m.id ? '' : now));
-  }, [hush, notify, speaking]);
+    const control = reader.current = new AbortController();
+    setReading({ id: m.id, phase: 'loading' });
+    try {
+      await readAloud(spoken(m.content), { voice: readingVoice, rate: readingRate, signal: control.signal, onStart: () => setReading({ id: m.id, phase: 'playing' }) });
+    } catch { notify('Muxi could not read this aloud. Check your connection and try again.'); }
+    if (reader.current === control) hush();
+  }, [hush, notify, readingId, readingRate, readingVoice]);
 
   // Android back button: close whatever is on top, then leave.
   const back = useRef<() => boolean>(() => false);
@@ -154,13 +166,13 @@ export default function App() {
           pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
           setAway(!pinned.current);
         }}>
-          {empty ? <div className="hello"><Logo size={46} /><h2>How can I help you today?</h2></div> : (
+          {empty ? <div className="hello" key={chat.viewKey}><Logo size={46} /><h2>How can I help you today?</h2></div> : (
             <div className="thread">
               {chat.hasOlder && <button className="text" onClick={() => { pinned.current = false; chat.loadOlder(); }}>Show earlier messages</button>}
               {chat.loading && <p className="working">Loading</p>}
               {chat.messages.map((m, i) => {
                 const last = i === chat.messages.length - 1;
-                return <MessageItem key={m.id} message={m} last={last && !chat.busy} status={last ? chat.status : ''} speaking={speaking === m.id} onRetry={() => void chat.retry({ think, search })} onSpeak={speak} />;
+                return <MessageItem key={m.id} message={m} last={last && !chat.busy} status={last ? chat.status : ''} reading={reading?.id === m.id ? reading.phase : null} onRetry={() => void chat.retry({ think, search })} onSpeak={speak} />;
               })}
               {!chat.busy && approvals.rows.map((a) => (
                 <section className="approval" key={a.id} aria-label="Permission request">
@@ -172,6 +184,7 @@ export default function App() {
           )}
         </div>
         {away && !empty && <button className="to-end" aria-label="Go to newest message" onClick={toEnd}><ArrowDown /></button>}
+        {offline && <p className="offline" role="status">You are offline. Reconnect to talk to Muxi.</p>}
         <Composer {...{ name, think, search, setThink, setSearch, notify }} busy={chat.busy} onStop={chat.stop}
           onVoice={() => { hush(); setVoice(true); }}
           onSend={(text, files) => { hush(); pinned.current = true; return chat.send(text, files, { think, search, agentId: fallback?.id ?? null }); }} />

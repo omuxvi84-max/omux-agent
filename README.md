@@ -3,8 +3,8 @@
 Personal AI assistant by Omux VI, for web and Android: streaming chat, live voice you can interrupt, web search with sources, files, memory, tasks and custom agents.
 
 - **App:** React, Vite, Capacitor (`src`, `android`)
-- **Backend:** Supabase auth, Postgres, storage and realtime, plus the `muxi` Edge Function (`supabase`)
-- **Models:** Groq first, then Gemini, OpenRouter and NVIDIA. Gemini reads images and PDFs and runs live voice. Exa runs web search.
+- **Backend:** Supabase auth, Postgres, storage and realtime, plus the `muxi` and `muxi-speech` Edge Functions (`supabase`)
+- **Models:** Groq first, then Gemini, OpenRouter and NVIDIA. Gemini reads images and PDFs and runs live voice. Exa runs web search. Microsoft Edge voices read answers aloud, and the phone's own voice takes over if they are unavailable.
 
 ## Run locally
 

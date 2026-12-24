@@ -52,6 +52,17 @@ await group('Chat', async () => {
   await page.waitForFunction(() => document.querySelectorAll('.message').length === 4, null, { timeout: 15_000 });
   check('history survives a restart in order', (await roles(page)) === 'uaua' && (await page.locator('.message').first().innerText()).includes('6:45'));
 });
+await group('Stop before the first word', async () => {
+  let sent = 0;
+  await page.route('**/functions/v1/muxi/chat', () => { sent++; }); // never answers
+  await page.fill('.composer textarea', 'Never mind');
+  await page.click('[aria-label="Send"]');
+  await page.click('[aria-label="Stop"]');
+  await page.waitForTimeout(1500);
+  check('the text comes back and is not sent again', sent === 1 && await page.inputValue('.composer textarea') === 'Never mind', `${sent} sent`);
+  await page.fill('.composer textarea', '');
+  await page.unroute('**/functions/v1/muxi/chat');
+});
 await group('Two devices', async () => {
   const other = await (await browser.newContext({ ...phone, storageState: await context.storageState() })).newPage();
   await other.goto(URL_);

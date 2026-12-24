@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, X } from 'lucide-react';
+import Orb from './Orb';
 import { LiveSession, type LiveState } from '../lib/live';
 
 type Props = {
@@ -14,6 +15,9 @@ export default function Voice({ language, setLanguage, conversationId, agentId, 
   const [error, setError] = useState('');
   const [muted, setMuted] = useState(false);
   const session = useRef<LiveSession | null>(null);
+  const energy = useCallback(() => session.current?.energy ?? 0, []);
+  const words = useRef<HTMLDivElement>(null);
+  useEffect(() => { const el = words.current!; el.scrollTop = el.scrollHeight; }, [caption]);
   const turn = useRef(onTurn);
   turn.current = onTurn;
 
@@ -45,9 +49,9 @@ export default function Voice({ language, setLanguage, conversationId, agentId, 
           <button key={id} className="pill" aria-pressed={language === id} onClick={() => { if (id !== language) { setLanguage(id); start(id); } }}>{label}</button>
         ))}
       </div>
-      <div className={`orb ${error ? 'closed' : state}`} />
+      <Orb state={error ? 'closed' : state} energy={energy} />
       <p className="state" role="status">{error || (muted && state === 'listening' ? 'Microphone off' : LABEL[state])}</p>
-      <div className="captions">{caption.user && <p>{caption.user}</p>}{caption.muxi && <p className="muxi">{caption.muxi}</p>}</div>
+      <div className="captions" ref={words}>{caption.user && <p>{caption.user}</p>}{caption.muxi && <p className="muxi">{caption.muxi}</p>}</div>
       <div className="row">
         {error ? <button className="primary" onClick={() => start(language)}>Try again</button>
           : <button className="round" aria-label={muted ? 'Turn microphone on' : 'Turn microphone off'} aria-pressed={muted} onClick={() => { session.current!.muted = !muted; setMuted(!muted); }}>{muted ? <MicOff /> : <Mic />}</button>}

@@ -7,3 +7,4 @@
 5. Nothing is added to memory without approval: the model can only create a request, and `resolve_approval` runs it once.
 6. Requests are limited per user per minute in the database.
 7. Text from the web and files is treated as reference material, and remote images in answers are not loaded.
+8. Reading aloud sends the text of that answer to Microsoft's Edge read-aloud service through `muxi-speech`. It is an unofficial service with no guarantee. Choose "This phone's own voice" in Settings to skip it. `muxi-speech` checks the user itself, so deploy it, like `muxi`, with `verify_jwt` off.

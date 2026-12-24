@@ -2,21 +2,24 @@
 //
 // Browser echo cancellation removes most of Muxi's own voice, but on phone
 // speakers a residue leaks back. Sending it makes Gemini hear itself and cut
-// its own reply off. So while Muxi speaks the gate sends silence, learns how
-// loud the residue is, and opens only for sound clearly above it.
+// its own reply off. Loudness alone cannot tell that echo from a person: speech
+// swings between whispers, shouts and pauses. So the gate compares the
+// microphone with what the speaker has just played, learns how much of it leaks
+// back, and opens only for sound clearly above that.
 //
 //   closed --voice for OPEN_MS--> open --quiet for HOLD_MS--> closed
 
 export const FRAME_MS = 20;
 export const FRAME_SAMPLES = 320; // 20 ms at 16 kHz
-const OPEN_MS = 80;
+const OPEN_MS = 120;
 const HOLD_MS = 700;
-const PRE_ROLL_MS = 240;
-// The first reply calibrates for longer: speaker latency delays its echo.
-const FIRST_CALIBRATE_MS = 600;
-const CALIBRATE_MS = 200;
+const PRE_ROLL_MS = 300;
+const LEARN_MS = 600; // of audible playback, before anyone can interrupt the first reply
+// Echo arrives late: speaker buffers, the room, Bluetooth.
+const ECHO_WINDOW_MS = 400;
+const AUDIBLE = 0.01; // playback quieter than this says nothing about the echo
 const MIN_LEVEL = 0.02; // quiet speech at arm's length
-const RATIO = 2.5; // ~8 dB above the learned residue
+const RATIO = 2.5; // ~8 dB above the expected echo
 
 export type GateResult = { send: Int16Array[]; opened: boolean; closed: boolean };
 
@@ -27,32 +30,39 @@ export function level(frame: Int16Array): number {
 }
 
 export class AudioGate {
-  private residue = 0;
-  private calibrated = false;
-  private speakingMs = 0;
+  private leak = 0; // microphone level as a share of playback level
+  private learnedMs = 0;
+  private played: number[] = [];
   private loudMs = 0;
   private quietMs = 0;
   private open = false;
+  private openLeak = 0;
   private held: Int16Array[] = [];
 
-  push(frame: Int16Array, muxiSpeaking: boolean): GateResult {
+  /** `playback` is the level the speaker is playing now, on the same scale as `level`. */
+  push(frame: Int16Array, muxiSpeaking: boolean, playback: number): GateResult {
     if (!muxiSpeaking) {
       const closed = this.open;
-      if (this.speakingMs > FIRST_CALIBRATE_MS) this.calibrated = true;
       // Anything already held back is the start of the user's sentence.
       const send = this.loudMs > 0 && !this.open ? [...this.held, frame] : [frame];
-      this.speakingMs = this.loudMs = this.quietMs = 0;
+      this.loudMs = this.quietMs = 0;
       this.open = false;
       this.held = [];
+      this.played = [];
       return { send, opened: false, closed };
     }
 
     const now = level(frame);
-    this.speakingMs += FRAME_MS;
-    const calibrating = this.speakingMs <= (this.calibrated ? CALIBRATE_MS : FIRST_CALIBRATE_MS);
-    const loud = now > Math.max(MIN_LEVEL, this.residue * RATIO);
+    this.played.push(playback);
+    if (this.played.length > ECHO_WINDOW_MS / FRAME_MS) this.played.shift();
+    const recent = Math.max(...this.played);
+    const audible = recent > AUDIBLE;
+    const learning = this.learnedMs < LEARN_MS;
+    if (audible && learning) this.learnedMs += FRAME_MS;
+    const loud = now > Math.max(MIN_LEVEL, recent * this.leak * RATIO);
 
     if (this.open) {
+      if (audible) this.openLeak = Math.max(this.openLeak, now / recent);
       this.quietMs = loud ? 0 : this.quietMs + FRAME_MS;
       if (this.quietMs < HOLD_MS) return { send: [frame], opened: false, closed: false };
       this.open = false;
@@ -63,9 +73,12 @@ export class AudioGate {
     this.held.push(frame);
     if (this.held.length > PRE_ROLL_MS / FRAME_MS) this.held.shift();
 
-    if (calibrating || !loud) {
-      // Rise quickly, fall slowly: a pause in Muxi's speech must not lower the bar.
-      this.residue = now > this.residue ? this.residue * 0.5 + now * 0.5 : this.residue * 0.98 + now * 0.02;
+    if (learning || !loud) {
+      // Rise quickly, fall slowly. Pauses teach nothing, so they must not lower the bar.
+      if (audible) {
+        const share = now / recent;
+        this.leak = share > this.leak ? (this.leak + share) / 2 : this.leak * 0.99 + share * 0.01;
+      }
       this.loudMs = 0;
       return { send: [new Int16Array(frame.length)], opened: false, closed: false };
     }
@@ -74,9 +87,18 @@ export class AudioGate {
 
     this.open = true;
     this.quietMs = 0;
+    this.openLeak = audible ? now / recent : 0;
     const send = this.held;
     this.held = [];
     return { send, opened: true, closed: false };
+  }
+
+  /** Gemini heard nobody, so that sound was echo or noise. Expect it from now on. */
+  mistaken() {
+    if (!this.open) return;
+    this.leak = Math.max(this.leak, Math.min(1, (this.openLeak / RATIO) * 1.2));
+    this.open = false;
+    this.loudMs = this.quietMs = 0;
   }
 }
 

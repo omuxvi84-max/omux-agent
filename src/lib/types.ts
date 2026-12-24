@@ -14,4 +14,5 @@ export type Approval = { id: string; summary: string | null; tool_id: string; st
 export type StoredFile = { id: string; object_path: string; original_filename: string; content_type: string; file_size: number; created_at: string };
 export type Prefs = {
   memoryEnabled?: boolean; personality?: string; voice?: string; activeAgentId?: string | null; voiceLanguage?: 'en' | 'ny';
+  readingVoice?: string; readingRate?: number;
 };

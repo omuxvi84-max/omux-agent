@@ -1,4 +1,5 @@
-import { AudioGate, FRAME_SAMPLES, Resampler } from './audioGate';
+import { KeepAwake } from '@capacitor-community/keep-awake';
+import { AudioGate, FRAME_SAMPLES, Resampler, level } from './audioGate';
 import { requestLiveToken } from './api';
 
 export type LiveState = 'connecting' | 'listening' | 'speaking' | 'reconnecting' | 'closed';
@@ -14,8 +15,12 @@ export type LiveOptions = { language: 'en' | 'ny'; conversationId?: string; agen
 
 const ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 const OUTPUT_RATE = 24_000;
-const DUCKED = 0.15;
+// Lower, never silent: if it was only a cough, the sentence must stay audible.
+const DUCKED = 0.4;
 const CONFIRM_MS = 1500;
+// Audio kept in hand so a slow network does not leave holes inside words.
+const LEAD_S = 0.12;
+const REFILL_S = 0.3;
 const ECHO_TAIL_MS = 250; // sound still in the room after playback ends
 
 function encode(pcm: Int16Array): string {
@@ -35,12 +40,24 @@ function decode(data: string): Float32Array<ArrayBuffer> {
 class Player {
   private sources = new Set<AudioBufferSourceNode>();
   private gain: GainNode;
+  private meter: AnalyserNode;
+  private samples = new Float32Array(1024);
   private nextAt = 0;
+  private fresh = true;
   constructor(private context: AudioContext) {
     this.gain = context.createGain();
-    this.gain.connect(context.destination);
+    this.meter = context.createAnalyser();
+    this.meter.fftSize = this.samples.length;
+    this.gain.connect(this.meter).connect(context.destination);
   }
   get playing() { return this.sources.size > 0; }
+  /** How loud the speaker is right now. */
+  get level() {
+    this.meter.getFloatTimeDomainData(this.samples);
+    let sum = 0;
+    for (const s of this.samples) sum += s * s;
+    return Math.sqrt(sum / this.samples.length);
+  }
   add(samples: Float32Array<ArrayBuffer>) {
     if (!samples.length) return;
     const buffer = this.context.createBuffer(1, samples.length, OUTPUT_RATE);
@@ -48,18 +65,22 @@ class Player {
     const source = this.context.createBufferSource();
     source.buffer = buffer;
     source.connect(this.gain);
-    // A small lead absorbs network jitter at the start of a reply.
-    this.nextAt = Math.max(this.nextAt, this.context.currentTime + (this.playing ? 0 : 0.06));
+    // Running dry in the middle of a reply means the network is slow: collect more before going on.
+    if (this.nextAt <= this.context.currentTime + 0.005) this.nextAt = this.context.currentTime + (this.fresh ? LEAD_S : REFILL_S);
+    this.fresh = false;
     source.start(this.nextAt);
     this.nextAt += buffer.duration;
     this.sources.add(source);
     source.onended = () => this.sources.delete(source);
   }
+  /** The reply is complete, so the next audio starts a new one. */
+  finish() { this.fresh = true; }
   volume(v: number) { this.gain.gain.setTargetAtTime(v, this.context.currentTime, 0.02); }
   clear() {
     for (const s of this.sources) { s.onended = null; try { s.stop(); } catch { /* not started */ } }
     this.sources.clear();
     this.nextAt = 0;
+    this.fresh = true;
     this.volume(1);
   }
 }
@@ -80,9 +101,15 @@ export class LiveSession {
   private muxiText = '';
   private confirm = 0;
   private lastPlayed = 0;
+  private replying = false;
+  private moveBy = 0; // when set, Gemini is about to close this connection
   private ticker = 0;
   private state?: LiveState;
   muted = false;
+
+  /** 0 to 1: how loud whoever is talking is right now. Drives the animation. */
+  get energy() { return Math.min(1, (this.player?.playing ? this.player.level : this.muted ? 0 : this.heard) * 6); }
+  private heard = 0;
 
   constructor(private options: LiveOptions, private on: LiveHandlers) {}
 
@@ -105,7 +132,9 @@ export class LiveSession {
       mic.port.onmessage = (e: MessageEvent<Float32Array>) => this.capture(e.data);
       this.context.createMediaStreamSource(this.stream).connect(mic);
       document.addEventListener('visibilitychange', this.onHidden);
-      this.ticker = window.setInterval(() => { if (this.ready) this.setState(this.player?.playing ? 'speaking' : 'listening'); }, 100);
+      this.ticker = window.setInterval(() => this.tick(), 100);
+      // A screen that turns itself off would end the conversation.
+      void KeepAwake.keepAwake().catch(() => {});
       await this.connect();
     } catch (e) {
       this.end(friendly(e));
@@ -118,6 +147,21 @@ export class LiveSession {
     if (state === this.state) return;
     this.state = state;
     this.on.onState(state);
+  }
+
+  private tick() {
+    if (!this.ready) return;
+    this.setState(this.player?.playing ? 'speaking' : 'listening');
+    // Change connections between sentences rather than in the middle of one.
+    if (this.moveBy && ((!this.replying && !this.player?.playing && !this.userText) || performance.now() > this.moveBy)) this.move();
+  }
+
+  private move() {
+    const old = this.socket;
+    this.moveBy = 0;
+    this.retries = 0;
+    void this.reconnect();
+    old?.close(1000);
   }
 
   // The microphone must not keep running behind the user's back.
@@ -142,8 +186,10 @@ export class LiveSession {
   }
 
   private async reconnect() {
-    this.ready = false;
+    this.ready = this.replying = false;
+    this.moveBy = 0;
     this.socket = undefined;
+    this.player?.finish();
     if (this.retries++ >= 3) return this.end('The voice connection was lost. Tap the microphone to start again.');
     this.setState('reconnecting');
     await new Promise((r) => setTimeout(r, this.retries * 600));
@@ -161,11 +207,8 @@ export class LiveSession {
       this.handle = message.sessionResumptionUpdate.newHandle;
     }
     if (message.goAway) {
-      const old = this.socket;
-      this.retries = 0;
-      void this.reconnect();
-      old?.close(1000);
-      return;
+      const left = parseFloat(message.goAway.timeLeft) || 5;
+      this.moveBy ||= performance.now() + Math.max(0, left - 2) * 1000;
     }
     const content = message.serverContent;
     if (!content) return;
@@ -173,6 +216,7 @@ export class LiveSession {
     if (content.interrupted) {
       clearTimeout(this.confirm);
       this.player?.clear();
+      this.replying = false;
       this.finishTurn();
     }
     if (content.inputTranscription?.text) {
@@ -183,8 +227,9 @@ export class LiveSession {
     if (content.outputTranscription?.text) this.muxiText += content.outputTranscription.text;
     if (content.inputTranscription || content.outputTranscription) this.on.onCaption(this.userText.trim(), this.muxiText.trim());
     for (const part of content.modelTurn?.parts ?? []) {
-      if (part.inlineData?.mimeType?.startsWith('audio/pcm')) this.player?.add(decode(part.inlineData.data));
+      if (part.inlineData?.mimeType?.startsWith('audio/pcm')) { this.replying = true; this.player?.add(decode(part.inlineData.data)); }
     }
+    if (content.generationComplete || content.turnComplete) { this.replying = false; this.player?.finish(); }
     if (content.turnComplete) this.finishTurn();
   }
 
@@ -209,14 +254,15 @@ export class LiveSession {
     if (!this.ready || this.socket?.readyState !== WebSocket.OPEN) return;
     // Muting sends silence, which also stops Gemini closing an idle session.
     if (this.muted) return this.send(new Int16Array(frame.length));
+    this.heard = level(frame);
     const now = performance.now();
     if (this.player?.playing) this.lastPlayed = now;
-    const result = this.gate.push(frame, this.lastPlayed > 0 && now - this.lastPlayed < ECHO_TAIL_MS);
+    const result = this.gate.push(frame, this.lastPlayed > 0 && now - this.lastPlayed < ECHO_TAIL_MS, this.player?.level ?? 0);
     if (result.opened) {
       // Go quiet immediately; Gemini confirms with `interrupted`. If it was only a cough, carry on.
       this.player?.volume(DUCKED);
       clearTimeout(this.confirm);
-      this.confirm = window.setTimeout(() => this.player?.volume(1), CONFIRM_MS);
+      this.confirm = window.setTimeout(() => { this.player?.volume(1); this.gate.mistaken(); }, CONFIRM_MS);
     }
     for (const f of result.send) this.send(f);
   }
@@ -237,6 +283,7 @@ export class LiveSession {
   private release() {
     clearInterval(this.ticker);
     clearTimeout(this.confirm);
+    void KeepAwake.allowSleep().catch(() => {});
     document.removeEventListener('visibilitychange', this.onHidden);
     this.player?.clear();
     this.stream?.getTracks().forEach((t) => t.stop());

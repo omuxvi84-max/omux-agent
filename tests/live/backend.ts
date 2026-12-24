@@ -2,7 +2,7 @@
 // Creates two throwaway accounts and deletes them through the app's own endpoint.
 import { writeFileSync } from 'node:fs';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { GATEWAY_URL, SUPABASE_ANON_KEY, SUPABASE_URL } from '../../src/lib/config';
+import { GATEWAY_URL, READING_VOICES, SPEECH_URL, SUPABASE_ANON_KEY, SUPABASE_URL } from '../../src/lib/config';
 import { check, finish, group, say, warn } from './report';
 import { sseData } from '../../supabase/functions/muxi/index';
 
@@ -217,6 +217,17 @@ try {
     check('user speech is transcribed', second.log.some((m) => m.serverContent?.inputTranscription?.text), second.log.map((m) => m.serverContent?.inputTranscription?.text ?? '').join(''));
     check('sessions can be resumed', second.log.some((m) => m.sessionResumptionUpdate));
     second.ws.close(1000);
+  });
+  await group('Reading voice', async () => {
+    const read = (token: string, body: Row) => fetch(SPEECH_URL, { method: 'POST', headers: { Authorization: `Bearer ${token}`, apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const token = (await a.db.auth.getSession()).data.session!.access_token;
+    for (const voice of Object.keys(READING_VOICES).filter((v) => v !== 'device')) {
+      const started = Date.now();
+      const res = await read(token, { voice, text: `Order ${Math.floor(Math.random() * 90_000)} & its papers left this morning. Would you like a reminder?` });
+      const size = (await res.arrayBuffer()).byteLength;
+      check(`${voice} speaks`, res.ok && size > 18_000, `${res.status}, ${(size / 6000).toFixed(1)} s of speech in ${Date.now() - started} ms`);
+    }
+    check('signed-out people cannot use it', (await read(SUPABASE_ANON_KEY, { text: 'hi' })).status === 401);
   });
 } finally {
   await group('Account deletion', async () => {

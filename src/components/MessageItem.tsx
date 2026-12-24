@@ -1,7 +1,7 @@
 import { memo, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Check, Copy, FileText, RotateCcw, Square, Volume2 } from 'lucide-react';
+import { Check, Copy, FileText, LoaderCircle, RotateCcw, Volume2 } from 'lucide-react';
 import type { Message } from '../lib/types';
 
 // Turns [1] and 【1】 into links to the matching source.
@@ -14,9 +14,9 @@ function cite(message: Message): string {
   });
 }
 
-type Props = { message: Message; last: boolean; status: string; speaking: boolean; onRetry: () => void; onSpeak: (m: Message) => void };
+type Props = { message: Message; last: boolean; status: string; reading: 'loading' | 'playing' | null; onRetry: () => void; onSpeak: (m: Message) => void };
 
-function MessageItem({ message: m, last, status, speaking, onRetry, onSpeak }: Props) {
+function MessageItem({ message: m, last, status, reading, onRetry, onSpeak }: Props) {
   const [copied, setCopied] = useState(false);
   if (m.role === 'user') {
     return (
@@ -52,7 +52,7 @@ function MessageItem({ message: m, last, status, speaking, onRetry, onSpeak }: P
       {!streaming && (
         <div className="actions">
           {m.content && <button className="icon" aria-label={copied ? 'Copied' : 'Copy'} onClick={copy}>{copied ? <Check /> : <Copy />}</button>}
-          {m.content && <button className="icon" aria-label={speaking ? 'Stop reading' : 'Read aloud'} onClick={() => onSpeak(m)}>{speaking ? <Square /> : <Volume2 />}</button>}
+          {m.content && <button className="icon" aria-label={reading ? 'Stop reading' : 'Read aloud'} onClick={() => onSpeak(m)}>{reading === 'loading' ? <LoaderCircle className="spin" /> : reading ? <span className="bars"><i /><i /><i /></span> : <Volume2 />}</button>}
           {last && <button className="icon" aria-label="Try again" onClick={onRetry}><RotateCcw /></button>}
         </div>
       )}
