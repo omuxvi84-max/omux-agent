@@ -54,16 +54,19 @@ shot 3-home
 tap 'Talk to Muxi'
 check "asks for the microphone" 'record audio'
 tap 'While using the app'
+sleep 8; shot 4-voice
 check "live voice connects" 'Listening\|Speaking\|Microphone'
-shot 4-voice
 adb shell input keyevent 4
 sleep 3
 now=$(screen)
 if grep -q 'Attach files' <<<"$now" && ! grep -q 'End voice chat' <<<"$now"; then note "PASS  back closes voice"; else note "FAIL  back closes voice. On screen: $(texts)"; failed=1; fi
-tap 'Open menu'; tap 'Settings'; tap 'Delete account'
+shot 5-after-back
+tap 'Open menu'; sleep 2; shot 6-menu
+tap 'Settings'; sleep 2; shot 7-settings
+tap 'Delete account'
 field 2; adb shell input text DELETE; adb shell input keyevent 66
 check "account deleted" 'Welcome back'
-shot 5-end
+shot 8-end
 crash=$(adb logcat -d | grep -A2 'FATAL EXCEPTION' | grep 'Process: com.omuxvi.muxi' | head -5)
 [ -z "$crash" ] && note "PASS  no crashes" || { note "FAIL  crash: $crash"; failed=1; }
 [ $failed = 0 ] || note "Log: $(adb logcat -d --pid="$(adb shell pidof com.omuxvi.muxi)" | grep -E " [EW] " | cut -c20-200 | tail -12 | sed 's/%/%25/g' | tr '

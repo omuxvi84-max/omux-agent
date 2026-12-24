@@ -116,6 +116,21 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           script: bash tests/live/device.sh muxi-1.0.0.apk
+      - name: Show screenshots
+        if: always()
+        run: |
+          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install pillow
+          /tmp/v/bin/python - <<'PY'
+          import base64, glob, io
+          from PIL import Image
+          for path in sorted(glob.glob('device-[4-9]*.png')):
+              image = Image.open(path).convert('RGB')
+              image.thumbnail((230, 512))
+              out = io.BytesIO(); image.save(out, 'WEBP', quality=35, method=6)
+              data = base64.b64encode(out.getvalue()).decode()
+              for i in range(0, len(data), 3800):
+                  print(f'::notice title=shot {path} {i // 3800}::{data[i:i + 3800]}')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: device-screenshots, path: 'device-*.png', if-no-files-found: ignore }
