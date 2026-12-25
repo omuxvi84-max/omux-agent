@@ -173,7 +173,18 @@ try {
 
   await group('Files', async () => {
     const pdfText = 'BT /F1 24 Tf 40 100 Td (Invoice total: 88350 kwacha) Tj ET';
-    const pdf = `%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 500 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length ${pdfText.length}>>stream\n${pdfText}\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF`;
+    const pdfObjects = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+      `<< /Length ${pdfText.length} >>\nstream\n${pdfText}\nendstream`,
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ];
+    let pdf = '%PDF-1.4\n';
+    const offsets = [0];
+    for (let i = 0; i < pdfObjects.length; i++) { offsets.push(pdf.length); pdf += `${i + 1} 0 obj\n${pdfObjects[i]}\nendobj\n`; }
+    const xref = pdf.length;
+    pdf += `xref\n0 ${pdfObjects.length + 1}\n0000000000 65535 f \n${offsets.slice(1).map((offset) => `${String(offset).padStart(10, '0')} 00000 n `).join('\n')}\ntrailer\n<< /Size ${pdfObjects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
     for (const [name, type, content, question, expected] of [
       ['note.txt', 'text/plain', 'The meeting room is called Mulanje.', 'What is the meeting room called? One word.', /mulanje/i],
       ['invoice.pdf', 'application/pdf', pdf, 'What is the invoice total? Digits only.', /88[ ,.]?350/],
