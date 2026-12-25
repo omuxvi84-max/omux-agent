@@ -5,7 +5,7 @@ Repository: `omux-agent` (branch `main`)
 Live project checked: `omux-ai` (`cfqztbkcjmvrainaxgrn`, eu-west-1)
 Local checks: `npm run typecheck` clean, `npm test` 44/44 passed, `npm run build` succeeded.
 
-> **Deployment status:** The security migration and updated `muxi` and `muxi-speech` Edge Functions were applied to the live `omux-ai` project on 2026-12-25. The production backend suite passed 43 of 44 checks; one PDF attachment response timed out and remains a reliability follow-up.
+> **Deployment status:** The security migration and updated `muxi` and `muxi-speech` Edge Functions were applied to the live `omux-ai` project on 2026-12-25. The production backend suite completed with no failures. One direct Gemini chat-provider check could not run because that provider temporarily returned a usage-limit response; the fallback chain remained healthy and 3 of 4 providers answered.
 
 ## Control verification matrix
 
@@ -44,7 +44,8 @@ Local checks: `npm run typecheck` clean, `npm test` 44/44 passed, `npm run build
 
 ## Remaining follow-ups
 
-**F1: PDF attachment reliability.** The live suite successfully read `note.txt`, but the PDF case did not produce a final response within 116 seconds. The file remained private and the account cleanup completed. Reproduce with a smaller PDF and add an explicit provider timeout/fallback so file questions fail fast instead of waiting for the full request window.
+**F1: PDF attachment reliability.** Resolved. Native Gemini model discovery is now separate from OpenAI-compatible chat model discovery, and the live PDF attachment test returned `88350` successfully. The file remained private.
+
 
 **F2: Deployment configuration.** Set `APP_ORIGIN` to the final production web origin when deploying the frontend. Native origins remain allowlisted for the Android build.
 
