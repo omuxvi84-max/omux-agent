@@ -155,6 +155,12 @@ export default function App() {
     const listener = Native.addListener('backButton', () => { if (!back.current()) void Native.minimizeApp(); });
     return () => { void listener.then((l) => l.remove()); };
   }, []);
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const timer = window.setTimeout(() => document.addEventListener('click', close), 0);
+    return () => { clearTimeout(timer); document.removeEventListener('click', close); };
+  }, [menu]);
 
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -210,8 +216,8 @@ export default function App() {
                 ? <form className="add rename" onSubmit={(e) => { e.preventDefault(); void saveName(c.id, renaming.title); }}>
                     <input value={renaming.title} maxLength={120} autoFocus aria-label="Chat name" onChange={(e) => setRenaming({ id: c.id, title: e.target.value })} onBlur={() => void saveName(c.id, renaming.title)} />
                   </form>
-                : <button className="main" aria-current={c.id === chat.conversationId} onClick={() => open(c.id)}>{c.pinned && <Pin />}<span>{c.title}</span><small className="when">{ago(c.last_message_at)}</small></button>}
-              <button className="icon" aria-label={`Options for ${c.title}`} aria-expanded={menu === c.id} onClick={() => setMenu(menu === c.id ? null : c.id)}><MoreHorizontal /></button>
+                : <button className="main" aria-current={c.id === chat.conversationId} onClick={() => open(c.id)}>{c.pinned && <Pin />}<span>{c.title || 'New chat'}</span><small className="when">{ago(c.last_message_at)}</small></button>}
+              <button className="icon" aria-label={`Options for ${c.title || 'New chat'}`} aria-expanded={menu === c.id} onClick={() => setMenu(menu === c.id ? null : c.id)}><MoreHorizontal /></button>
               {menu === c.id && <div className="menu">
                 <button onClick={() => { setMenu(null); setRenaming({ id: c.id, title: c.title }); }}><Pencil /> Rename</button>
                 <button onClick={() => void edit(() => supabase.from('conversations').update({ pinned: !c.pinned }).eq('id', c.id).select())}>{c.pinned ? <PinOff /> : <Pin />} {c.pinned ? 'Unpin' : 'Pin'}</button>
@@ -222,13 +228,13 @@ export default function App() {
           {conversations.loaded && !shown.length && <li className="empty">{filter ? 'No chats match.' : 'Your chats will appear here.'}</li>}
         </ul>
       </aside>
-      {drawer && <button className="scrim" aria-label="Close menu" onClick={() => setDrawer(false)} />}
+      {drawer && <button className="scrim" aria-label="Close menu" onClick={() => { setDrawer(false); setMenu(null); }} />}
 
       <main>
         <header>
           <button className="icon burger" aria-label="Open menu" onClick={() => setDrawer(true)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M8 6h12M4 12h12M4 18h8" /></svg></button>
           <h1>
-            <span>{current?.title ?? 'New chat'}</span>
+            <span>{current?.title || 'New chat'}</span>
             {agent && !agent.is_default && <small>{agent.name}</small>}
           </h1>
           <button className="icon" aria-label="New chat" onClick={() => open(null)}><MessageCirclePlus /></button>
@@ -247,7 +253,7 @@ export default function App() {
             <h2>How can I help you today?</h2>
             <div className="starters">
               {STARTERS.map((text) => (
-                <button key={text} type="button" className="starter" onClick={() => {
+                <button key={text} type="button" className="starter" disabled={offline || chat.busy} onClick={() => {
                   hush(); pinned.current = true;
                   void chat.send(text, [], { think, search, agentId: fallback?.id ?? null, model: prefs.model ?? null });
                 }}>{text}</button>
@@ -261,7 +267,11 @@ export default function App() {
                 const last = i === chat.messages.length - 1;
                 return <MessageItem key={m.id} message={m} last={last && !chat.busy} status={last ? chat.status : ''} reading={reading?.id === m.id ? reading.phase : null} onRetry={() => void chat.retry({ think, search, model: prefs.model ?? null })} onSpeak={speak} />;
               })}
-              {!chat.busy && pending.map((a) => (
+            </div>
+          )}
+          {!chat.busy && pending.length > 0 && (
+            <div className="thread">
+              {pending.map((a) => (
                 <section className="approval" key={a.id} aria-label="Permission request">
                   <h3>Remember this?</h3><p>{a.summary}</p>
                   <div className="row"><button className="primary" disabled={deciding === a.id} onClick={() => void decide(a, true)}>Remember</button><button className="text" disabled={deciding === a.id} onClick={() => void decide(a, false)}>Don't save</button></div>
@@ -278,7 +288,8 @@ export default function App() {
       </main>
 
       {settings && <Settings page={settings} onPage={setSettings} onClose={() => setSettings(null)} {...{ notify, prefs, setPrefs, email }} agents={agentRows} active={fallback} reloadAgents={agents.reload}
-        onUse={(a) => { setPrefs({ activeAgentId: a.id }); setSettings(null); open(null); }} />}
+        onUse={(a) => { setPrefs({ activeAgentId: a.id }); setSettings(null); open(null); }}
+        onChatsCleared={() => { chat.stop(); open(null); void conversations.reload(); }} />}
       {notifs && <Notifications onClose={() => setNotifs(false)} notify={notify} onSelect={() => setNotifs(false)} />}
       {voice && <Voice language={prefs.voiceLanguage ?? 'en'} setLanguage={(voiceLanguage) => setPrefs({ voiceLanguage })} conversationId={chat.conversationId} agentId={agent?.id ?? null}
         onTurn={(user, muxi) => chat.addSpoken(user, muxi, agent?.id ?? null)} onClose={() => setVoice(false)} />}

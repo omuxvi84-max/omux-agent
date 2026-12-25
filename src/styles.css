@@ -46,6 +46,7 @@ main > header h1 small { font-size: 11px; font-weight: 500; color: var(--soft); 
 .hello h2 { animation: rise .8s .25s var(--out) both; font-size: clamp(32px, 9vw, 44px); line-height: 1.02; letter-spacing: -.025em; font-weight: 600; max-width: 9.5em; text-wrap: balance; }
 .starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 28em; }
 .starter { min-height: 40px; padding: 8px 14px; border-radius: 20px; border: 1px solid var(--line); background: rgb(255 255 255 / .06); font-size: 14px; animation: rise .6s .4s var(--out) both; }
+.starter:disabled { opacity: .45; }
 
 .hello .stroke, .auth .stroke { stroke-dasharray: 1; animation: draw .9s .05s cubic-bezier(.65, 0, .35, 1) both; }
 .hello .dot, .auth .dot { transform-origin: 24px 10px; animation: pop .5s .75s var(--out) both; }
