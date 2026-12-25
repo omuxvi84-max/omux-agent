@@ -45,8 +45,15 @@ export default function Support({ notify }: { notify: (t: string) => void }) {
     <div className="fields">
       <div className="support-intro">
         <span className="settings-icon"><LifeBuoy /></span>
-        <div><strong>We are here to help</strong><small>Send a request and the Omux VI team will follow up.</small></div>
+        <div><strong>We are here to help</strong><small>Send a request and support will follow up.</small></div>
       </div>
+      <ul className="about-list">
+        <li><strong>Chat &amp; DeepThink</strong><span>Streaming answers, sources and charts</span></li>
+        <li><strong>Voice</strong><span>Live conversation and read-aloud</span></li>
+        <li><strong>Search &amp; YouTube</strong><span>Web results and playable videos in the thread</span></li>
+        <li><strong>Files &amp; memory</strong><span>Read attachments and remember facts you approve</span></li>
+        <li><strong>Google</strong><span>Calendar, Gmail, Drive and Sheets when connected</span></li>
+      </ul>
       <form className="fields" onSubmit={submit}>
         <label>Subject<input value={subject} maxLength={160} required placeholder="What do you need help with?" onChange={(e) => setSubject(e.target.value)} /></label>
         <label>Category

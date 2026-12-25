@@ -159,10 +159,20 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         )}
 
         {signup && (
-          <label className="check">
-            <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-            <span>I agree to the Terms of Service and Privacy Policy.</span>
-          </label>
+          <>
+            <label className="check">
+              <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+              <span>I agree to the Terms of Service and Privacy Policy.</span>
+            </label>
+            <details className="legal">
+              <summary>Terms of Service</summary>
+              <p>Muxi is a personal AI assistant. You are responsible for how you use it. Do not use it to break the law, harm others, or try to extract hidden system details. We may suspend accounts that abuse the service.</p>
+            </details>
+            <details className="legal">
+              <summary>Privacy Policy</summary>
+              <p>Your chats, files and memories belong to your account. They are used to run Muxi for you and are not sold. You can export or delete them in Settings. Voice and search features send audio or queries to the providers that power those tools.</p>
+            </details>
+          </>
         )}
 
         {note && <p role="status" className={note.bad ? 'note bad' : 'note'}>{note.text}</p>}

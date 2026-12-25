@@ -151,7 +151,7 @@ export function useChat(notify: (text: string) => void) {
     );
   }, [run]);
 
-  const retry = useCallback(async (options: { think: boolean; search: boolean }) => {
+  const retry = useCallback(async (options: { think: boolean; search: boolean; model?: { provider: string; id: string } | null }) => {
     const id = viewRef.current.conversationId;
     if (!id) return;
     setMessages((now) => { const kept = [...now]; while (kept.at(-1)?.role === 'assistant') kept.pop(); return kept; });

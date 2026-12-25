@@ -100,6 +100,9 @@ export async function googleStatus() {
 export async function googleStart() {
   return (await (await gateway('google-start', 'GET')).json()) as { url: string };
 }
+export async function googleDisconnect() {
+  await gateway('google', 'DELETE');
+}
 export async function requestLiveToken(body: { language: string; conversationId?: string; agentId?: string | null; handle?: string }) {
   return (await (await gateway('live', 'POST', { ...body, timezone: timezone() })).json()) as { token: string; model: string };
 }

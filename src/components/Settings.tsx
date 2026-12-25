@@ -5,7 +5,7 @@ import {
   Plus, Shield, Sparkles, Square, Trash2, User, Volume2, X, LifeBuoy, Bot, LogOut, Download, Camera,
 } from 'lucide-react';
 import {
-  clearMemories, deleteAccount, deleteAllChats, exportData, googleStart, googleStatus, listModels, ok, openFile, removeAvatar,
+  clearMemories, deleteAccount, deleteAllChats, exportData, googleDisconnect, googleStart, googleStatus, listModels, ok, openFile, removeAvatar,
   removeFile, savePrefs, saveProfile, uploadAvatar, userId, getProfile,
 } from '../lib/api';
 import { DEFAULT_VOICE, READING_VOICES } from '../lib/config';
@@ -70,11 +70,16 @@ const GROUPS: { title: string; items: { id: SettingsPage; label: string; hint: s
 ];
 
 function Hub({ onPage, email, onClose }: Common & { onPage: (p: SettingsPage) => void; email: string; onClose: () => void }) {
+  const [profile, setProfile] = useState<Profile | null>(null);
+  useEffect(() => { void getProfile().then(setProfile).catch(() => {}); }, []);
   return (
     <div className="settings-hub">
       <div className="settings-account">
-        <div className="avatar"><User /></div>
-        <div><strong>{email || 'Signed in'}</strong><small>Muxi account</small></div>
+        <div className="avatar">{profile?.avatar_url ? <img src={profile.avatar_url} alt="" /> : <User />}</div>
+        <div>
+          <strong>{profile?.display_name || email || 'Signed in'}</strong>
+          <small>{profile?.username ? `@${profile.username}` : email || 'Muxi account'}</small>
+        </div>
       </div>
       {GROUPS.map((group) => (
         <section key={group.title} className="settings-group">
@@ -93,17 +98,23 @@ function Hub({ onPage, email, onClose }: Common & { onPage: (p: SettingsPage) =>
         </section>
       ))}
       <button className="secondary" onClick={onClose}>Done</button>
+      <button className="text" onClick={() => void supabase.auth.signOut({ scope: 'local' })}><LogOut /> Sign out</button>
     </div>
   );
 }
 
 /* ---------- Profile ---------- */
 
+const TIMEZONES: string[] = typeof Intl !== 'undefined' && 'supportedValuesOf' in Intl
+  ? (Intl as typeof Intl & { supportedValuesOf: (k: 'timeZone') => string[] }).supportedValuesOf('timeZone')
+  : ['Africa/Blantyre', 'Africa/Johannesburg', 'UTC', 'Europe/London', 'America/New_York'];
+
 function ProfilePage({ notify }: Common) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [bio, setBio] = useState('');
+  const [timezone, setTimezone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -114,6 +125,7 @@ function ProfilePage({ notify }: Common) {
       setName(p?.display_name ?? '');
       setUsername(p?.username ?? '');
       setBio(p?.bio ?? '');
+      setTimezone(p?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
     }).catch(() => {});
   }, []);
 
@@ -121,7 +133,7 @@ function ProfilePage({ notify }: Common) {
     e.preventDefault();
     setSaving(true);
     if (await attempt(notify, async () => {
-      const next = await saveProfile({ display_name: name, username, bio });
+      const next = await saveProfile({ display_name: name, username, bio, timezone });
       setProfile(next);
     })) notify('Profile saved.');
     setSaving(false);
@@ -155,6 +167,13 @@ function ProfilePage({ notify }: Common) {
       <label>Display name<input value={name} maxLength={100} autoComplete="name" onChange={(e) => setName(e.target.value)} /></label>
       <label>Username<input value={username} maxLength={30} autoComplete="username" placeholder="yourname" onChange={(e) => setUsername(e.target.value.toLowerCase())} /></label>
       <label>Bio<textarea rows={3} maxLength={500} value={bio} placeholder="A little about you" onChange={(e) => setBio(e.target.value)} /></label>
+      <label>Time zone
+        <select value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+          {(TIMEZONES.includes(timezone) ? TIMEZONES : [timezone, ...TIMEZONES]).map((z) => (
+            <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>
+          ))}
+        </select>
+      </label>
       <button className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button>
     </form>
   );
@@ -314,18 +333,35 @@ function AppearancePage({ prefs, setPrefs }: Common & { prefs: Prefs; setPrefs: 
 function IntegrationsPage({ notify }: Common) {
   const [google, setGoogle] = useState<{ connected: boolean; email?: string }>({ connected: false });
   const [connecting, setConnecting] = useState(false);
+  const [busy, setBusy] = useState(false);
   useEffect(() => { void googleStatus().then((v) => setGoogle({ connected: v.connected, email: v.connection?.email })).catch(() => {}); }, []);
   const connect = async () => {
     setConnecting(true);
     try { const { url } = await googleStart(); window.location.assign(url); }
     catch { notify('Google connection could not be started.'); setConnecting(false); }
   };
+  const disconnect = async () => {
+    if (!confirm('Disconnect Google from Muxi?')) return;
+    setBusy(true);
+    if (await attempt(notify, googleDisconnect)) {
+      setGoogle({ connected: false });
+      notify('Google was disconnected.');
+    }
+    setBusy(false);
+  };
   return (
     <div className="fields">
       <div className="integration-card">
         <div className="integration-head"><span className="settings-icon"><Cloud /></span><div><strong>Google</strong><small>Calendar, Gmail, Drive and Sheets</small></div></div>
-        <p className="note">{google.connected ? `Connected${google.email ? ` as ${google.email}` : ''}. Muxi can read these with your approval.` : 'Connect Google to let Muxi read your calendar, Gmail, Drive and Sheets with your approval.'}</p>
-        <button className="secondary" disabled={connecting} onClick={() => void connect()}>{connecting ? 'Opening Google…' : google.connected ? 'Reconnect Google' : 'Connect Google'}</button>
+        <p className="note">{google.connected ? `Connected${google.email ? ` as ${google.email}` : ''}. Muxi can read these when you ask in chat.` : 'Connect Google to let Muxi read your calendar, Gmail, Drive and Sheets when you ask.'}</p>
+        <div className="row">
+          <button className="secondary" disabled={connecting} onClick={() => void connect()}>{connecting ? 'Opening Google…' : google.connected ? 'Reconnect Google' : 'Connect Google'}</button>
+          {google.connected && <button type="button" className="text danger" disabled={busy} onClick={() => void disconnect()}>Disconnect</button>}
+        </div>
+      </div>
+      <div className="integration-card">
+        <div className="integration-head"><span className="settings-icon"><Sparkles /></span><div><strong>Built in</strong><small>Always on for your account</small></div></div>
+        <p className="note">Web search, YouTube, file reading, threat lookup for public hosts, live voice and read-aloud. No extra connection needed.</p>
       </div>
       <p className="note">Muxi only reads what you approve. Tokens are stored encrypted on the server and never sent to the app.</p>
     </div>
@@ -348,17 +384,17 @@ function AboutPage() {
         <li><strong>Voice</strong><span>Live conversation you can interrupt, plus read-aloud</span></li>
         <li><strong>Memory</strong><span>Facts you approve, editable and clearable</span></li>
         <li><strong>Models</strong><span>Pick Auto or a working model from every connected provider</span></li>
-        <li><strong>Tools</strong><span>Web search, YouTube, tasks, memory, threat lookup and Google</span></li>
+        <li><strong>Tools</strong><span>Web search, YouTube, page reading, tasks, memory, threat lookup and Google</span></li>
         <li><strong>Privacy</strong><span>Your data stays in your account and can be exported or deleted</span></li>
       </ul>
-      <p className="note">Built by the Omux VI engineering team.</p>
+      <p className="note">Muxi is by Omux VI.</p>
     </div>
   );
 }
 
 /* ---------- Privacy ---------- */
 
-function PrivacyPage({ notify, email }: Common & { email: string }) {
+function PrivacyPage({ notify, email, prefs, setPrefs }: Common & { email: string; prefs: Prefs; setPrefs: (p: Prefs) => void }) {
   const [typed, setTyped] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -366,6 +402,9 @@ function PrivacyPage({ notify, email }: Common & { email: string }) {
   return (
     <div className="fields">
       <p className="note">Your chats, files and memories are private to your account. You can take them with you or remove them at any time.</p>
+      <label className="switch">In-app notifications
+        <input type="checkbox" role="switch" checked={prefs.notificationsEnabled !== false} onChange={(e) => setPrefs({ notificationsEnabled: e.target.checked })} />
+      </label>
       <button className="secondary" disabled={exporting} onClick={async () => {
         setExporting(true);
         if (await attempt(notify, exportData)) notify('Your data export was downloaded.');
@@ -504,7 +543,7 @@ export default function Settings(props: Props) {
       case 'appearance': return <AppearancePage notify={notify} prefs={prefs} setPrefs={setPrefs} />;
       case 'integrations': return <IntegrationsPage notify={notify} />;
       case 'about': return <AboutPage />;
-      case 'privacy': return <PrivacyPage notify={notify} email={email} />;
+      case 'privacy': return <PrivacyPage notify={notify} email={email} prefs={prefs} setPrefs={setPrefs} />;
       case 'support': return <Support notify={notify} />;
       case 'memory': return <MemoryPage notify={notify} prefs={prefs} />;
       case 'tasks': return <TasksPage notify={notify} />;

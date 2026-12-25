@@ -85,7 +85,8 @@ th, td { text-align: left; padding: 8px 14px 8px 0; border-bottom: 1px solid var
 .file img { width: 36px; height: 36px; object-fit: cover; border-radius: 8px; }
 .file-image { display: block; max-width: min(280px, 70vw); border-radius: 16px; overflow: hidden; }
 .file-image img { display: block; width: 100%; height: auto; max-height: 220px; object-fit: cover; }
-.yt-list { display: grid; gap: 12px; }
+.yt-list { display: grid; gap: 12px; width: 100%; }
+.user .yt-list { min-width: min(260px, 70vw); justify-self: stretch; }
 .yt { overflow: hidden; border-radius: 16px; border: 1px solid var(--line); background: rgb(0 0 0 / .25); }
 .yt iframe, .yt-thumb { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #000; }
 .yt-thumb { position: relative; padding: 0; cursor: pointer; }
@@ -269,6 +270,9 @@ hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 0; }
 .strength-bars i.on.s3 { background: #8fd3ff; }
 .strength-bars i.on.s4 { background: #7ee2a8; }
 .hints { display: grid; gap: 4px; font-size: 13px; color: var(--soft); padding-left: 16px; list-style: disc; }
+.legal { font-size: 13px; color: var(--soft); }
+.legal summary { cursor: pointer; min-height: 32px; }
+.legal p { margin-top: 6px; }
 .check { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; color: var(--soft); }
 .check input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--accent, #7c8cff); flex: none; }
 .auth .text.back { display: inline-flex; align-items: center; gap: 6px; justify-content: center; }

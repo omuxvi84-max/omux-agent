@@ -37,6 +37,18 @@ function ChartBlock({ raw }: { raw: string }) {
   );
 }
 
+function youtubeVideos(text: string, extra: Video[] = []): Video[] {
+  const found = new Map<string, Video>();
+  for (const v of extra) if (/^[\w-]{6,20}$/.test(v.id)) found.set(v.id, v);
+  const re = /(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([\w-]{11})/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text))) {
+    const id = match[1];
+    if (!found.has(id)) found.set(id, { id, title: 'YouTube video', channel: '', thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, url: `https://www.youtube.com/watch?v=${id}` });
+  }
+  return [...found.values()];
+}
+
 function VideoCard({ video }: { video: Video }) {
   const [play, setPlay] = useState(false);
   return (
@@ -73,15 +85,17 @@ type Props = { message: Message; last: boolean; status: string; reading: 'loadin
 function MessageItem({ message: m, last, status, reading, onRetry, onSpeak }: Props) {
   const [copied, setCopied] = useState(false);
   if (m.role === 'user') {
+    const clips = youtubeVideos(m.content);
     return (
       <article className="message user" aria-label="You">
         {m.attachments.map((a) => <FileChip key={a.id} file={a} />)}
         {m.content && <p>{m.content}</p>}
+        {clips.length > 0 && <div className="yt-list">{clips.map((v) => <VideoCard key={v.id} video={v} />)}</div>}
       </article>
     );
   }
   const streaming = m.status === 'streaming';
-  const videos = m.metadata.videos ?? [];
+  const videos = youtubeVideos(m.content, m.metadata.videos ?? []);
   const copy = async () => {
     try { await navigator.clipboard.writeText(m.content); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* clipboard blocked */ }
   };
