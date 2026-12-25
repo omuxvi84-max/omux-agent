@@ -4,12 +4,12 @@ import { FILE_ACCEPT, upload } from '../lib/api';
 import type { Attachment } from '../lib/types';
 
 type Props = {
-  name: string; busy: boolean; think: boolean; search: boolean;
+  name: string; busy: boolean; think: boolean; search: boolean; offline?: boolean;
   setThink: (v: boolean) => void; setSearch: (v: boolean) => void;
   onSend: (text: string, files: Attachment[]) => Promise<boolean>; onStop: () => void; onVoice: () => void; notify: (t: string) => void;
 };
 
-export default function Composer({ name, busy, think, search, setThink, setSearch, onSend, onStop, onVoice, notify }: Props) {
+export default function Composer({ name, busy, think, search, offline, setThink, setSearch, onSend, onStop, onVoice, notify }: Props) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(0);
@@ -47,7 +47,7 @@ export default function Composer({ name, busy, think, search, setThink, setSearc
     });
   };
   const send = async () => {
-    if (!ready || busy) return;
+    if (!ready || busy || offline) return;
     const draft = { text: text.trim(), files };
     setText('');
     setFiles([]);
@@ -70,7 +70,7 @@ export default function Composer({ name, busy, think, search, setThink, setSearc
         </div>
       )}
       {text.length > 28000 && <p className="count">{text.length.toLocaleString()} / 32,000</p>}
-      <textarea ref={area} rows={1} value={text} maxLength={32000} aria-label={`Message ${name}`} placeholder={`Message ${name}`}
+      <textarea ref={area} rows={1} value={text} maxLength={32000} aria-label={`Message ${name}`} placeholder={offline ? 'Reconnect to talk to Muxi' : `Message ${name}`}
         onChange={(e) => setText(e.target.value)}
         onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void add([...e.clipboardData.files]); } }}
         onKeyDown={(e) => {
@@ -81,12 +81,12 @@ export default function Composer({ name, busy, think, search, setThink, setSearc
         <button type="button" className="pill" aria-pressed={think} onClick={() => setThink(!think)}><Brain /> DeepThink</button>
         <button type="button" className="pill" aria-pressed={search} onClick={() => setSearch(!search)}><Globe /> Search</button>
         <span className="grow" />
-        <button type="button" className="icon" aria-label="Attach files" onClick={() => picker.current!.click()}><Plus /></button>
+        <button type="button" className="icon" aria-label="Attach files" onClick={() => picker.current?.click()}><Plus /></button>
         <input ref={picker} type="file" hidden multiple accept={FILE_ACCEPT} onChange={(e) => { const picked = [...e.target.files!]; e.target.value = ''; void add(picked); }} />
         {/* Separate keys: reusing one element would turn Stop into Send in the middle of a tap and send again. */}
         {busy ? <button key="stop" type="button" className="send" aria-label="Stop" onClick={onStop}><Square fill="currentColor" size={14} /></button>
-          : ready || uploading ? <button key="send" className="send" aria-label="Send" disabled={!ready}><ArrowUp /></button>
-            : <button key="talk" type="button" className="send" aria-label="Talk to Muxi" onClick={onVoice}><AudioLines /></button>}
+          : ready || uploading ? <button key="send" className="send" aria-label="Send" disabled={!ready || offline}><ArrowUp /></button>
+            : <button key="talk" type="button" className="send" aria-label="Talk to Muxi" onClick={() => { if (offline) notify('You are offline. Reconnect to talk to Muxi.'); else onVoice(); }}><AudioLines /></button>}
       </div>
     </form>
   );
