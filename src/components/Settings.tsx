@@ -436,6 +436,8 @@ function PrivacyPage({ notify, email, prefs, setPrefs }: Common & { email: strin
 
 function MemoryPage({ notify, prefs }: Common & { prefs: Prefs }) {
   const { rows, loaded, reload } = useTable<Memory>('memories', () => supabase.from('memories').select('id,content,memory_value,pinned').order('pinned', { ascending: false }).order('created_at', { ascending: false }));
+  const [editId, setEditId] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
   const change = (work: () => Promise<unknown>) => attempt(notify, async () => { await work(); await reload(); });
   return <>
     {prefs.memoryEnabled === false && <p className="note">Memory is turned off in Personality, so Muxi will not use these.</p>}
@@ -443,8 +445,25 @@ function MemoryPage({ notify, prefs }: Common & { prefs: Prefs }) {
     {loaded && !rows.length && <p className="empty">Muxi has not saved anything about you.</p>}
     <ul className="list">{rows.map((m) => {
       const text = m.content || m.memory_value;
+      if (editId === m.id) {
+        return <li key={m.id}>
+          <form className="add" onSubmit={(e) => {
+            e.preventDefault();
+            const next = draft.trim();
+            if (!next) return;
+            void change(async () => {
+              ok(await supabase.from('memories').update({ content: next, memory_value: next }).eq('id', m.id).select());
+              setEditId(null);
+            });
+          }}>
+            <input value={draft} maxLength={300} autoFocus aria-label="Edit memory" onChange={(e) => setDraft(e.target.value)} />
+            <button className="icon" aria-label="Save memory"><Check /></button>
+          </form>
+        </li>;
+      }
       return <li key={m.id}>
         <span className="main">{text}</span>
+        <button className="icon" aria-label={`Edit ${text}`} onClick={() => { setEditId(m.id); setDraft(text); }}><Pencil /></button>
         <button className="icon" aria-label={m.pinned ? `Unpin ${text}` : `Pin ${text}`} onClick={() => change(async () => ok(await supabase.from('memories').update({ pinned: !m.pinned }).eq('id', m.id).select()))}>{m.pinned ? <PinOff /> : <Pin />}</button>
         <button className="icon" aria-label={`Forget ${text}`} onClick={() => change(async () => ok(await supabase.from('memories').delete().eq('id', m.id).select()))}><Trash2 /></button>
       </li>;

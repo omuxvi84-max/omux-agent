@@ -1,6 +1,6 @@
 # Android release
 
-Every push to `main` (and a manual **Run workflow**) runs **Build release APK**: it typechecks, tests, builds the signed APK and uploads it. Download it from the run page under **Artifacts > muxi-release-apk**.
+When you want a signed APK, run **Build release APK** from the Actions tab (it does not run on push). Download it from the run page under **Artifacts > muxi-release-apk**.
 
 ## Keep one signing key
 
