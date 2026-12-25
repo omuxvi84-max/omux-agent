@@ -56,6 +56,10 @@ main > header h1 small { font-size: 11px; font-weight: 500; color: var(--soft); 
 .message { min-width: 0; overflow-wrap: anywhere; }
 .user { justify-self: end; max-width: 85%; display: grid; justify-items: end; gap: 6px; }
 .user p { background: rgb(255 255 255 / .13); padding: 10px 16px; border-radius: 20px 20px 6px 20px; white-space: pre-wrap; }
+.user a { color: #c5d0ff; }
+.code { position: relative; }
+.copy-code { position: absolute; top: 4px; right: 4px; color: var(--soft); z-index: 1; }
+.assistant .code pre { padding-top: 36px; }
 .assistant > * + * { margin-top: 12px; }
 .assistant :is(ul, ol) { padding-left: 22px; }
 .assistant ul { list-style: disc; }
@@ -135,6 +139,7 @@ th, td { text-align: left; padding: 8px 14px 8px 0; border-bottom: 1px solid var
 .chats .main { flex: 1; min-width: 0; min-height: 44px; padding-left: 12px; display: flex; align-items: center; gap: 8px; text-align: left; }
 .chats .main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chats .when { margin-left: auto; font-size: 11px; color: var(--soft); padding-right: 2px; flex: none; }
+.chats .rename { flex: 1; min-width: 0; margin: 4px 8px; }
 .chats .main .lucide { width: 14px; height: 14px; }
 .chats .icon { color: var(--soft); }
 .chats .empty { padding: 12px; }

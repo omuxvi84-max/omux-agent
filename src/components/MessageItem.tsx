@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useState, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, Copy, FileText, LoaderCircle, RotateCcw, Volume2 } from 'lucide-react';
@@ -68,6 +68,38 @@ function VideoCard({ video }: { video: Video }) {
   );
 }
 
+function UserText({ text }: { text: string }) {
+  const parts = text.split(/(https?:\/\/[^\s<]+)/g);
+  return <p>{parts.map((part, i) => (/^https?:\/\//.test(part)
+    ? <a key={i} href={part} target="_blank" rel="noopener noreferrer">{part}</a>
+    : <span key={i}>{part}</span>))}</p>;
+}
+
+function codeText(node: unknown): string {
+  if (node == null || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(codeText).join('');
+  if (typeof node === 'object' && node && 'props' in node) return codeText((node as { props: { children?: unknown } }).props.children);
+  return '';
+}
+
+function CodeBlock({ children }: { children: ReactNode }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(codeText(children).replace(/\n$/, ''));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch { /* clipboard blocked */ }
+  };
+  return (
+    <div className="code">
+      <button type="button" className="icon copy-code" aria-label={copied ? 'Copied' : 'Copy code'} onClick={() => void copy()}>{copied ? <Check /> : <Copy />}</button>
+      <pre>{children}</pre>
+    </div>
+  );
+}
+
 function FileChip({ file }: { file: Attachment }) {
   const [src, setSrc] = useState(file.preview ?? null);
   useEffect(() => {
@@ -89,7 +121,7 @@ function MessageItem({ message: m, last, status, reading, onRetry, onSpeak }: Pr
     return (
       <article className="message user" aria-label="You">
         {m.attachments.map((a) => <FileChip key={a.id} file={a} />)}
-        {m.content && <p>{m.content}</p>}
+        {m.content && <UserText text={m.content} />}
         {clips.length > 0 && <div className="yt-list">{clips.map((v) => <VideoCard key={v.id} video={v} />)}</div>}
       </article>
     );
@@ -111,7 +143,7 @@ function MessageItem({ message: m, last, status, reading, onRetry, onSpeak }: Pr
             const child = Array.isArray(children) ? children[0] : children;
             const props = (child && typeof child === 'object' && 'props' in child) ? (child as { props: { className?: string; children?: unknown } }).props : null;
             if (props?.className?.includes('language-chart')) return <ChartBlock raw={String(props.children ?? '').trim()} />;
-            return <pre>{children}</pre>;
+            return <CodeBlock>{children}</CodeBlock>;
           },
         }}>{cite(m)}</Markdown>
       )}

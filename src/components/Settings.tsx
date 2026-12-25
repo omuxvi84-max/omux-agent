@@ -12,6 +12,7 @@ import { DEFAULT_VOICE, READING_VOICES } from '../lib/config';
 import { readAloud } from '../lib/speech';
 import { supabase } from '../lib/supabase';
 import type { Agent, Appearance, Memory, ModelProvider, Prefs, Profile, StoredFile, Task } from '../lib/types';
+import { friendlyAuthError, passwordStrength } from '../lib/validation';
 import { useTable } from '../lib/useTable';
 import Support from './Support';
 
@@ -159,7 +160,7 @@ function ProfilePage({ notify }: Common) {
       <div className="avatar-edit">
         <div className="avatar big">{profile?.avatar_url ? <img src={profile.avatar_url} alt="Your profile photo" /> : <User />}</div>
         <div className="row">
-          <button type="button" className="secondary" disabled={uploading} onClick={() => picker.current!.click()}>
+          <button type="button" className="secondary" disabled={uploading} onClick={() => picker.current?.click()}>
             <Camera /> {uploading ? 'Uploading…' : 'Change photo'}
           </button>
           {profile?.avatar_url && (
@@ -404,6 +405,10 @@ function PrivacyPage({ notify, email, prefs, setPrefs }: Common & { email: strin
   const [password, setPassword] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [newPw, setNewPw] = useState('');
+  const [again, setAgain] = useState('');
+  const [changing, setChanging] = useState(false);
+  const strength = passwordStrength(newPw);
   return (
     <div className="fields">
       <p className="note">Your chats, files and memories are private to your account. You can take them with you or remove them at any time.</p>
@@ -419,6 +424,22 @@ function PrivacyPage({ notify, email, prefs, setPrefs }: Common & { email: strin
       <button className="text danger" onClick={() => { if (confirm('Clear every memory? This cannot be undone.')) void attempt(notify, clearMemories); }}>Clear all memories</button>
       <hr />
       <p className="note">Signed in as {email}</p>
+      <form className="fields" onSubmit={async (e) => {
+        e.preventDefault();
+        if (newPw.length < 8) return notify('Use at least 8 characters for your password.');
+        if (newPw !== again) return notify('The two passwords do not match.');
+        setChanging(true);
+        const { error } = await supabase.auth.updateUser({ password: newPw });
+        setChanging(false);
+        if (error) return notify(friendlyAuthError(error.message));
+        setNewPw(''); setAgain('');
+        notify('Password updated.');
+      }}>
+        <label>New password<input type="password" autoComplete="new-password" minLength={8} value={newPw} onChange={(e) => setNewPw(e.target.value)} /></label>
+        {newPw && <p className="note">Strength: {strength.label}</p>}
+        <label>Confirm new password<input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
+        <button className="secondary" disabled={changing || !newPw || !again}>{changing ? 'Saving…' : 'Change password'}</button>
+      </form>
       <button className="secondary" onClick={() => supabase.auth.signOut({ scope: 'local' })}><LogOut /> Sign out</button>
       {typed === null ? <button className="text danger" onClick={() => { setPassword(''); setTyped(''); }}>Delete account</button> : (
         <form className="danger-zone" onSubmit={async (e) => {
@@ -478,6 +499,8 @@ function MemoryPage({ notify, prefs }: Common & { prefs: Prefs }) {
 
 function TasksPage({ notify }: Common) {
   const { rows, loaded, reload } = useTable<Task>('tasks', () => supabase.from('tasks').select('id,title,status').order('created_at', { ascending: false }).limit(200));
+  const [editId, setEditId] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
   const change = (work: () => Promise<unknown>) => attempt(notify, async () => { await work(); await reload(); });
   const open = rows.filter((t) => t.status !== 'completed');
   const done = rows.filter((t) => t.status === 'completed');
@@ -486,9 +509,26 @@ function TasksPage({ notify }: Common) {
     {loaded && !rows.length && <p className="empty">Nothing to do yet. You can also ask Muxi to add a task.</p>}
     <ul className="list">{[...open, ...done].map((t) => {
       const complete = t.status === 'completed';
+      if (editId === t.id) {
+        return <li key={t.id}>
+          <form className="add" onSubmit={(e) => {
+            e.preventDefault();
+            const next = draft.trim();
+            if (!next) return;
+            void change(async () => {
+              ok(await supabase.from('tasks').update({ title: next }).eq('id', t.id).select());
+              setEditId(null);
+            });
+          }}>
+            <input value={draft} maxLength={300} autoFocus aria-label="Edit task" onChange={(e) => setDraft(e.target.value)} />
+            <button className="icon" aria-label="Save task"><Check /></button>
+          </form>
+        </li>;
+      }
       return <li key={t.id} className={complete ? 'done' : ''}>
         <button className="tick" role="checkbox" aria-checked={complete} aria-label={t.title} onClick={() => change(async () => ok(await supabase.from('tasks').update({ status: complete ? 'queued' : 'completed' }).eq('id', t.id).select()))}>{complete && <Check />}</button>
         <span className="main">{t.title}</span>
+        <button className="icon" aria-label={`Edit ${t.title}`} onClick={() => { setEditId(t.id); setDraft(t.title); }}><Pencil /></button>
         <button className="icon" aria-label={`Delete ${t.title}`} onClick={() => change(async () => ok(await supabase.from('tasks').delete().eq('id', t.id).select()))}><Trash2 /></button>
       </li>;
     })}</ul>

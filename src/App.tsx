@@ -102,6 +102,7 @@ export default function App() {
     return () => clearTimeout(wait);
   }, [filter]);
   const [menu, setMenu] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const [reading, setReading] = useState<{ id: string; phase: 'loading' | 'playing' } | null>(null);
   const [offline, setOffline] = useState(!navigator.onLine);
   useEffect(() => {
@@ -162,9 +163,12 @@ export default function App() {
   useEffect(() => { pinned.current = true; setAway(false); }, [chat.conversationId]);
   useEffect(() => { if (pinned.current) toEnd(); }, [chat.messages, pending]);
 
-  const rename = async (c: Conversation) => {
-    const title = prompt('Name this chat', c.title)?.trim();
-    if (title) await edit(() => supabase.from('conversations').update({ title: title.slice(0, 120) }).eq('id', c.id).select());
+  const saveName = async (id: string, title: string) => {
+    const next = title.trim().slice(0, 120);
+    setRenaming(null);
+    if (!next) return;
+    try { ok(await supabase.from('conversations').update({ title: next }).eq('id', id).select()); await conversations.reload(); }
+    catch { notify('That change could not be saved.'); }
   };
   const edit = async (work: () => PromiseLike<{ data: unknown; error: { message: string } | null }>) => {
     setMenu(null);
@@ -202,10 +206,14 @@ export default function App() {
         <ul className="chats">
           {shown.map((c) => (
             <li key={c.id} className={c.id === chat.conversationId ? 'on' : ''}>
-              <button className="main" aria-current={c.id === chat.conversationId} onClick={() => open(c.id)}>{c.pinned && <Pin />}<span>{c.title}</span><small className="when">{ago(c.last_message_at)}</small></button>
+              {renaming?.id === c.id
+                ? <form className="add rename" onSubmit={(e) => { e.preventDefault(); void saveName(c.id, renaming.title); }}>
+                    <input value={renaming.title} maxLength={120} autoFocus aria-label="Chat name" onChange={(e) => setRenaming({ id: c.id, title: e.target.value })} onBlur={() => void saveName(c.id, renaming.title)} />
+                  </form>
+                : <button className="main" aria-current={c.id === chat.conversationId} onClick={() => open(c.id)}>{c.pinned && <Pin />}<span>{c.title}</span><small className="when">{ago(c.last_message_at)}</small></button>}
               <button className="icon" aria-label={`Options for ${c.title}`} aria-expanded={menu === c.id} onClick={() => setMenu(menu === c.id ? null : c.id)}><MoreHorizontal /></button>
               {menu === c.id && <div className="menu">
-                <button onClick={() => void rename(c)}><Pencil /> Rename</button>
+                <button onClick={() => { setMenu(null); setRenaming({ id: c.id, title: c.title }); }}><Pencil /> Rename</button>
                 <button onClick={() => void edit(() => supabase.from('conversations').update({ pinned: !c.pinned }).eq('id', c.id).select())}>{c.pinned ? <PinOff /> : <Pin />} {c.pinned ? 'Unpin' : 'Pin'}</button>
                 <button className="danger" onClick={() => { setMenu(null); void remove(c); }}><Trash2 /> Delete</button>
               </div>}
@@ -264,7 +272,7 @@ export default function App() {
         </div>
         {away && !empty && <button className="to-end" aria-label="Go to newest message" onClick={toEnd}><ArrowDown /></button>}
         {offline && <p className="offline" role="status">You are offline. Reconnect to talk to Muxi.</p>}
-        <Composer {...{ name, think, search, setThink, setSearch, notify }} busy={chat.busy} onStop={chat.stop}
+        <Composer {...{ name, think, search, setThink, setSearch, notify }} busy={chat.busy} offline={offline} onStop={chat.stop}
           onVoice={() => { hush(); setVoice(true); }}
           onSend={(text, files) => { hush(); pinned.current = true; return chat.send(text, files, { think, search, agentId: fallback?.id ?? null, model: prefs.model ?? null }); }} />
       </main>
