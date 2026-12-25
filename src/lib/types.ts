@@ -12,7 +12,29 @@ export type Memory = { id: string; content: string; memory_value: string; pinned
 export type Task = { id: string; title: string; status: 'queued' | 'running' | 'completed' | 'failed' };
 export type Approval = { id: string; summary: string | null; tool_id: string; status: string };
 export type StoredFile = { id: string; object_path: string; original_filename: string; content_type: string; file_size: number; created_at: string };
+export type Notification = {
+  id: string; type: string; title: string; body: string; data: Record<string, unknown>;
+  read_at: string | null; created_at: string;
+};
+export type SupportTicket = {
+  id: string; subject: string; category: string; message: string;
+  status: 'open' | 'in_progress' | 'resolved' | 'closed'; priority: 'low' | 'normal' | 'high';
+  created_at: string; updated_at: string;
+};
+export type Profile = {
+  user_id: string; display_name: string | null; username: string | null; avatar_url: string | null;
+  bio: string; timezone: string; locale: string; onboarded_at: string | null;
+};
+export type Appearance = {
+  theme?: 'midnight' | 'aurora' | 'dawn';
+  accent?: 'indigo' | 'violet' | 'teal' | 'rose';
+  fontScale?: number;
+  reduceMotion?: boolean;
+};
 export type Prefs = {
   memoryEnabled?: boolean; personality?: string; voice?: string; activeAgentId?: string | null; voiceLanguage?: 'en' | 'ny';
   readingVoice?: string; readingRate?: number;
+  appearance?: Appearance;
+  notificationsEnabled?: boolean;
+  onboardingDone?: boolean;
 };
