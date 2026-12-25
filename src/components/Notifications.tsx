@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, BellOff, CheckCheck, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Bell, BellOff, Check, CheckCheck, Trash2, X } from 'lucide-react';
 import { clearNotifications, deleteNotification, listNotifications, markAllNotificationsRead, markNotificationRead } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import type { Notification } from '../lib/types';
