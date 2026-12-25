@@ -12,7 +12,7 @@ import { DEFAULT_VOICE, READING_VOICES } from '../lib/config';
 import { readAloud } from '../lib/speech';
 import { supabase } from '../lib/supabase';
 import type { Agent, Appearance, Memory, ModelProvider, Prefs, Profile, StoredFile, Task } from '../lib/types';
-import { friendlyAuthError, passwordStrength } from '../lib/validation';
+import { friendlyAuthError, passwordStrength, validUsername } from '../lib/validation';
 import { useTable } from '../lib/useTable';
 import Support from './Support';
 
@@ -25,6 +25,7 @@ type Props = Common & {
   page: SettingsPage; onPage: (p: SettingsPage) => void; onClose: () => void;
   prefs: Prefs; setPrefs: (p: Prefs) => void; email: string;
   agents: Agent[]; active: Agent | undefined; reloadAgents: () => Promise<void>; onUse: (a: Agent) => void;
+  onChatsCleared: () => void;
 };
 
 const attempt = async (notify: Common['notify'], work: () => Promise<unknown>) => {
@@ -137,6 +138,10 @@ function ProfilePage({ notify }: Common) {
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
+    if (username.trim() && !validUsername(username.trim().toLowerCase())) {
+      notify('Username: 3-30 characters, letters, numbers and underscores.');
+      return;
+    }
     setSaving(true);
     if (await attempt(notify, async () => {
       const next = await saveProfile({ display_name: name, username, bio, timezone });
@@ -403,7 +408,7 @@ function AboutPage() {
 
 /* ---------- Privacy ---------- */
 
-function PrivacyPage({ notify, email, prefs, setPrefs }: Common & { email: string; prefs: Prefs; setPrefs: (p: Prefs) => void }) {
+function PrivacyPage({ notify, email, prefs, setPrefs, onChatsCleared }: Common & { email: string; prefs: Prefs; setPrefs: (p: Prefs) => void; onChatsCleared: () => void }) {
   const [typed, setTyped] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -420,10 +425,10 @@ function PrivacyPage({ notify, email, prefs, setPrefs }: Common & { email: strin
       </label>
       <button className="secondary" disabled={exporting} onClick={async () => {
         setExporting(true);
-        if (await attempt(notify, exportData)) notify('Your data export was downloaded.');
+        if (await attempt(notify, exportData)) notify('Your data export is ready.');
         setExporting(false);
       }}><Download /> {exporting ? 'Preparing export…' : 'Download my data'}</button>
-      <button className="text danger" onClick={() => { if (confirm('Delete all chats and messages? This cannot be undone.')) void attempt(notify, deleteAllChats); }}>Delete all chats</button>
+      <button className="text danger" onClick={() => { if (confirm('Delete all chats and messages? This cannot be undone.')) void attempt(notify, async () => { await deleteAllChats(); onChatsCleared(); }); }}>Delete all chats</button>
       <button className="text danger" onClick={() => { if (confirm('Clear every memory? This cannot be undone.')) void attempt(notify, clearMemories); }}>Clear all memories</button>
       <hr />
       <p className="note">Signed in as {email}</p>
@@ -432,11 +437,16 @@ function PrivacyPage({ notify, email, prefs, setPrefs }: Common & { email: strin
         if (newPw.length < 8) return notify('Use at least 8 characters for your password.');
         if (newPw !== again) return notify('The two passwords do not match.');
         setChanging(true);
-        const { error } = await supabase.auth.updateUser({ password: newPw });
-        setChanging(false);
-        if (error) return notify(friendlyAuthError(error.message));
-        setNewPw(''); setAgain('');
-        notify('Password updated.');
+        try {
+          const { error } = await supabase.auth.updateUser({ password: newPw });
+          if (error) return notify(friendlyAuthError(error.message));
+          setNewPw(''); setAgain('');
+          notify('Password updated.');
+        } catch (err) {
+          notify(err instanceof Error ? friendlyAuthError(err.message) : 'Password could not be updated. Please try again.');
+        } finally {
+          setChanging(false);
+        }
       }}>
         <label>New password<input type="password" autoComplete="new-password" minLength={8} value={newPw} onChange={(e) => setNewPw(e.target.value)} /></label>
         {newPw && <p className="note">Strength: {strength.label}</p>}
@@ -580,6 +590,7 @@ function AgentsPage({ notify, agents, active, reload, onUse }: Common & { agents
     </form>;
   }
   return <>
+    {!agents.length && <p className="empty">No agents yet. Create one, or ask Muxi to help you set one up.</p>}
     <ul className="list">{agents.map((a) => (
       <li key={a.id}>
         <button className="main link" aria-current={a.id === active?.id} onClick={() => onUse(a)}>{a.name}<small>{a.description}</small></button>
@@ -601,7 +612,7 @@ const TITLES: Record<SettingsPage, string> = {
 };
 
 export default function Settings(props: Props) {
-  const { page, onPage, onClose, notify, prefs, setPrefs, email, agents, active, reloadAgents, onUse } = props;
+  const { page, onPage, onClose, notify, prefs, setPrefs, email, agents, active, reloadAgents, onUse, onChatsCleared } = props;
   const body: ReactNode = (() => {
     switch (page) {
       case 'hub': return <Hub notify={notify} onPage={onPage} email={email} onClose={onClose} />;
@@ -612,7 +623,7 @@ export default function Settings(props: Props) {
       case 'appearance': return <AppearancePage notify={notify} prefs={prefs} setPrefs={setPrefs} />;
       case 'integrations': return <IntegrationsPage notify={notify} />;
       case 'about': return <AboutPage />;
-      case 'privacy': return <PrivacyPage notify={notify} email={email} prefs={prefs} setPrefs={setPrefs} />;
+      case 'privacy': return <PrivacyPage notify={notify} email={email} prefs={prefs} setPrefs={setPrefs} onChatsCleared={onChatsCleared} />;
       case 'support': return <Support notify={notify} />;
       case 'memory': return <MemoryPage notify={notify} prefs={prefs} />;
       case 'tasks': return <TasksPage notify={notify} />;

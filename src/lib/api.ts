@@ -124,6 +124,11 @@ export async function exportData(): Promise<void> {
   const blob = await res.blob();
   const disposition = res.headers.get('Content-Disposition') ?? '';
   const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? `muxi-export-${new Date().toISOString().slice(0, 10)}.json`;
+  const file = new File([blob], name, { type: 'application/json' });
+  if (typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+    await navigator.share({ files: [file], title: 'Muxi data export' });
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -276,12 +281,20 @@ export async function saveProfile(patch: Partial<Omit<Profile, 'user_id'>>) {
   if (patch.timezone !== undefined) clean.timezone = patch.timezone.slice(0, 60);
   if (patch.locale !== undefined) clean.locale = patch.locale.slice(0, 10);
   if (patch.onboarded_at !== undefined) clean.onboarded_at = patch.onboarded_at;
-  return ok(await supabase.from('profiles').upsert(clean).select('user_id,display_name,username,avatar_url,bio,timezone,locale,onboarded_at').single());
+  const { data, error } = await supabase.from('profiles').upsert(clean).select('user_id,display_name,username,avatar_url,bio,timezone,locale,onboarded_at').single();
+  if (error) {
+    if (/username|duplicate|unique/i.test(error.message)) throw new Error('That username is already taken.');
+    throw new Error(error.message);
+  }
+  if (!data) throw new Error('Profile could not be saved.');
+  return data as Profile;
 }
 
 const AVATAR_BUCKET = 'omux-avatars';
 export async function uploadAvatar(file: File): Promise<string> {
-  const type = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ? file.type : '';
+  const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+  const fromName = ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' } as Record<string, string>)[extension];
+  const type = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ? file.type : fromName ?? '';
   if (!type) throw new Error('Use a JPG, PNG or WebP image.');
   if (file.size > 2 * 1024 * 1024) throw new Error('That image is larger than 2 MB.');
   const id = await userId();
