@@ -57,14 +57,20 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setNote(null);
-    if (mode === 'signup') {
+    if (mode === 'signin' || mode === 'signup' || mode === 'forgot') {
       if (!validEmail(email)) return setNote({ text: 'Enter a valid email address.', bad: true });
+    }
+    if (mode === 'signin' && !password) return setNote({ text: 'Enter your password.', bad: true });
+    if (mode === 'signup') {
       if (username && !validUsername(username)) return setNote({ text: 'Username: 3-30 characters, letters, numbers and underscores.', bad: true });
       if (password.length < 8) return setNote({ text: 'Use at least 8 characters for your password.', bad: true });
       if (password !== confirm) return setNote({ text: 'The two passwords do not match.', bad: true });
       if (!agree) return setNote({ text: 'Please accept the Terms and Privacy Policy to continue.', bad: true });
     }
-    if (mode === 'reset' && password !== confirm) return setNote({ text: 'The two passwords do not match.', bad: true });
+    if (mode === 'reset') {
+      if (password.length < 8) return setNote({ text: 'Use at least 8 characters for your password.', bad: true });
+      if (password !== confirm) return setNote({ text: 'The two passwords do not match.', bad: true });
+    }
     setBusy(true);
     try {
       if (mode === 'signin') {
@@ -78,7 +84,6 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         if (error) throw error;
         if (!data.session) setNote({ text: 'Check your email to confirm your account, then sign in.', bad: false });
       } else if (mode === 'forgot') {
-        if (!validEmail(email)) return setNote({ text: 'Enter a valid email address.', bad: true });
         const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
           redirectTo: Capacitor.isNativePlatform() ? 'omux://reset' : location.origin,
         });
