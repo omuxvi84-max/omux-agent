@@ -11,6 +11,7 @@
 type Json = Record<string, any>;
 type Provider = 'groq' | 'gemini' | 'nvidia' | 'openrouter';
 type Ctx = { token: string; userId: string; email: string };
+import * as google from './google.ts';
 type Source = { title: string; url: string };
 type ToolNote = { name: string; status: 'done' | 'failed' | 'awaiting_approval'; summary: string };
 
@@ -818,8 +819,15 @@ export async function handler(req: Request): Promise<Response> {
   const route = `${req.method} ${new URL(req.url).pathname.split('/').filter(Boolean).pop() ?? ''}`;
   try {
     if (route === 'GET health') return reply(req, { ok: true, service: 'muxi' });
+    if (route === 'GET google-callback') return await google.callback(req);
     const ctx = await authenticate(req);
     if (route === 'GET diagnostics') return await diagnostics(req, ctx);
+    if (route === 'GET google-start') return reply(req, await google.start(req, ctx));
+    if (route === 'GET google-status') return reply(req, await google.status(ctx));
+    if (route === 'GET google-calendar') return reply(req, await google.api(ctx, 'calendar'));
+    if (route === 'GET google-gmail') return reply(req, await google.api(ctx, 'gmail'));
+    if (route === 'GET google-drive') return reply(req, await google.api(ctx, 'drive'));
+    if (route === 'GET google-sheets') return reply(req, await google.api(ctx, 'sheets'));
     if (route === 'GET export') return await exportAccount(req, ctx);
     if (route === 'POST chat') return await chat(req, ctx);
     if (route === 'POST live') return await live(req, ctx);
