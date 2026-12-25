@@ -202,6 +202,22 @@ const listModels = (p: Provider) => cached(p, async () => {
   if (!res.ok) throw new Error(String(res.status));
   return ((await res.json()).data ?? []).map((m: Json) => String(m.id).replace(/^models\//, ''));
 });
+const listNativeModels = () => cached('native', async () => {
+  const ids: string[] = [];
+  let page = '';
+  do {
+    const res = await fetch(`${GEMINI}/models?pageSize=1000${page && `&pageToken=${encodeURIComponent(page)}`}`, {
+      headers: { 'x-goog-api-key': env('GEMINI_API_KEY') }, signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) throw new Error(String(res.status));
+    const data = await res.json();
+    for (const model of data.models ?? []) {
+      if (model.supportedGenerationMethods?.includes('generateContent')) ids.push(String(model.name).replace(/^models\//, ''));
+    }
+    page = data.nextPageToken ?? '';
+  } while (page);
+  return ids;
+});
 const listLiveModels = () => cached('live', async () => {
   const ids: string[] = [];
   let page = '';
@@ -325,8 +341,11 @@ async function generate(messages: Json[], tools: Json[], think: boolean, only: P
 // Images and PDFs go through Gemini's native API, which reads both.
 async function generateFromFiles(system: string, history: Json[], think: boolean, onText: (t: string) => void, signal: AbortSignal): Promise<Turn> {
   const contents = history.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [...(m.files ?? []), { text: m.content || ' ' }] }));
-  const available = await listModels('gemini');
-  const models = choose(think ? PROVIDERS.gemini.think : PROVIDERS.gemini.core, available).slice(0, 3);
+  const nativeAvailable = await listNativeModels();
+  const nativePreferred = think
+    ? ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.0-flash']
+    : ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+  const models = (nativeAvailable.length ? choose(nativePreferred, nativeAvailable) : choose(think ? PROVIDERS.gemini.think : PROVIDERS.gemini.core, await listModels('gemini'))).slice(0, 2);
   let last = '';
   let code = 0;
   // Keep file questions responsive: try two compatible models, then fail cleanly.
