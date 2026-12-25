@@ -5,8 +5,8 @@ import {
   Plus, Shield, Sparkles, Square, Trash2, User, Volume2, X, LifeBuoy, Bot, LogOut, Download, Camera,
 } from 'lucide-react';
 import {
-  clearMemories, deleteAccount, deleteAllChats, exportData, googleDisconnect, googleStart, googleStatus, listModels, ok, openFile, removeAvatar,
-  removeFile, savePrefs, saveProfile, uploadAvatar, userId, getProfile,
+  clearMemories, deleteAccount, deleteAllChats, exportData, FILE_ACCEPT, googleDisconnect, googleStart, googleStatus, listModels, ok, openFile, removeAvatar,
+  removeFile, savePrefs, saveProfile, upload, uploadAvatar, userId, getProfile,
 } from '../lib/api';
 import { DEFAULT_VOICE, READING_VOICES } from '../lib/config';
 import { readAloud } from '../lib/speech';
@@ -551,7 +551,18 @@ function TasksPage({ notify }: Common) {
 
 function FilesPage({ notify }: Common) {
   const { rows, loaded, reload } = useTable<StoredFile>('stored_files', () => supabase.from('stored_files').select('id,object_path,original_filename,content_type,file_size,created_at').order('created_at', { ascending: false }));
+  const picker = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(0);
   const size = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+  const add = async (picked: File[]) => {
+    if (!picked.length) return;
+    setUploading((n) => n + picked.length);
+    await Promise.all(picked.map(async (f) => {
+      try { await upload(f); } catch (e) { notify(e instanceof Error ? e.message : `${f.name} could not be uploaded.`); }
+      finally { setUploading((n) => n - 1); }
+    }));
+    await reload();
+  };
   const open = (f: StoredFile) => {
     const native = Capacitor.isNativePlatform();
     const tab = native ? null : window.open('', '_blank');
@@ -560,7 +571,11 @@ function FilesPage({ notify }: Common) {
     });
   };
   return <>
-    {loaded && !rows.length && <p className="empty">Files you attach to a chat are kept here.</p>}
+    <input ref={picker} type="file" hidden multiple accept={FILE_ACCEPT} onChange={(e) => { const picked = [...(e.target.files ?? [])]; e.target.value = ''; void add(picked); }} />
+    <button type="button" className="secondary" disabled={uploading > 0} onClick={() => picker.current?.click()}>
+      <Plus /> {uploading > 0 ? 'Uploading…' : 'Add files'}
+    </button>
+    {loaded && !rows.length && !uploading && <p className="empty">Files you attach here or in a chat are kept for Muxi to read.</p>}
     <ul className="list">{rows.map((f) => (
       <li key={f.id}>
         <button className="main link" onClick={() => open(f)}>{f.original_filename}<small>{size(f.file_size)}, {new Date(f.created_at).toLocaleDateString()}</small></button>

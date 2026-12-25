@@ -12,17 +12,32 @@ const hash = async (value: string) => b64(new Uint8Array(await crypto.subtle.dig
 async function key() { return crypto.subtle.importKey('raw', unb64(env('GOOGLE_TOKEN_ENCRYPTION_KEY')), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']); }
 async function seal(value: string) { const iv = crypto.getRandomValues(new Uint8Array(12)); const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await key(), new TextEncoder().encode(value))); const all = new Uint8Array(iv.length + data.length); all.set(iv); all.set(data, iv.length); return b64(all); }
 async function open(value: string) { const all = unb64(value); const text = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(0, 12) }, await key(), all.slice(12)); return new TextDecoder().decode(text); }
+const asList = (v: unknown): any[] => Array.isArray(v) ? v : [];
 async function admin(path: string, method = 'GET', body?: unknown) {
   const res = await fetch(`${base()}/rest/v1/${path}`, { method, headers: { ...adminHeaders(), ...(method === 'GET' ? {} : { Prefer: 'return=representation' }) }, body: body === undefined ? undefined : JSON.stringify(body) });
   if (!res.ok) throw new Error(`Google storage returned ${res.status}`);
-  return res.status === 204 ? [] : await res.json();
+  if (res.status === 204) return [];
+  try { return await res.json(); } catch { return []; }
 }
 const redirectUri = (req: Request) => `${new URL(req.url).origin}/functions/v1/muxi/google-callback`;
-const appOrigin = () => env('APP_ORIGIN').split(',')[0].trim();
+const NATIVE_ORIGINS = [
+  'https://localhost', 'capacitor://localhost', 'http://localhost',
+  'http://localhost:5173', 'http://localhost:4173', 'http://127.0.0.1:5173', 'http://127.0.0.1:4173',
+];
+function allowedOrigins(): Set<string> {
+  const configured = env('APP_ORIGIN').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean);
+  return new Set([...configured, ...NATIVE_ORIGINS]);
+}
+const appOrigin = () => env('APP_ORIGIN').split(',')[0].trim().replace(/\/$/, '');
+function packedOrigin(req: Request): string {
+  const origin = (req.headers.get('origin') ?? '').trim().replace(/\/$/, '');
+  return allowedOrigins().has(origin) ? origin : '';
+}
 const scopes = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/gmail.send', 'https://www.googleapis.com/auth/drive.readonly', 'https://www.googleapis.com/auth/spreadsheets.readonly'];
 
 export async function start(req: Request, ctx: Ctx) {
-  const state = b64(crypto.getRandomValues(new Uint8Array(32)));
+  const home = packedOrigin(req);
+  const state = home ? `${b64(crypto.getRandomValues(new Uint8Array(24)))}.${b64(new TextEncoder().encode(home))}` : b64(crypto.getRandomValues(new Uint8Array(32)));
   await admin('google_oauth_states', 'POST', { state_hash: await hash(state), user_id: ctx.userId, redirect_uri: redirectUri(req), expires_at: new Date(Date.now() + 10 * 60_000).toISOString() });
   const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   url.searchParams.set('client_id', env('GOOGLE_CLIENT_ID'));
@@ -36,7 +51,7 @@ export async function start(req: Request, ctx: Ctx) {
 }
 
 async function saveConnection(userId: string, payload: Json) {
-  const existing = await admin(`google_connections?user_id=eq.${userId}&select=user_id`);
+  const existing = asList(await admin(`google_connections?user_id=eq.${userId}&select=user_id`));
   if (existing[0]) return admin(`google_connections?user_id=eq.${userId}`, 'PATCH', { ...payload, updated_at: new Date().toISOString() });
   return admin('google_connections', 'POST', { user_id: userId, ...payload });
 }
@@ -46,7 +61,7 @@ export async function callback(req: Request) {
   const state = query.get('state') || '';
   const code = query.get('code') || '';
   if (!state || !code) return new Response('Google connection was cancelled.', { status: 400 });
-  const rows = await admin(`google_oauth_states?state_hash=eq.${encodeURIComponent(await hash(state))}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user_id,redirect_uri`);
+  const rows = asList(await admin(`google_oauth_states?state_hash=eq.${encodeURIComponent(await hash(state))}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user_id,redirect_uri`));
   if (!rows[0]) return new Response('This Google connection link has expired.', { status: 400 });
   await admin(`google_oauth_states?state_hash=eq.${encodeURIComponent(await hash(state))}`, 'DELETE');
   const body = new URLSearchParams({ code, client_id: env('GOOGLE_CLIENT_ID'), client_secret: env('GOOGLE_CLIENT_SECRET'), redirect_uri: rows[0].redirect_uri, grant_type: 'authorization_code' });
@@ -62,11 +77,17 @@ export async function callback(req: Request) {
     scopes,
     email: info.email || '',
   });
-  return Response.redirect(`${appOrigin() || new URL(rows[0].redirect_uri).origin}?google=connected`, 303);
+  let home = '';
+  const packed = state.split('.')[1];
+  if (packed) {
+    try { home = new TextDecoder().decode(unb64(packed)).trim().replace(/\/$/, ''); } catch { home = ''; }
+  }
+  if (!allowedOrigins().has(home)) home = appOrigin() || new URL(rows[0].redirect_uri).origin;
+  return Response.redirect(`${home}?google=connected`, 303);
 }
 
 async function access(ctx: Ctx) {
-  const rows = await admin(`google_connections?user_id=eq.${ctx.userId}&select=*`);
+  const rows = asList(await admin(`google_connections?user_id=eq.${ctx.userId}&select=*`));
   const row = rows[0];
   if (!row) throw new Error('Google is not connected yet.');
   if (Date.parse(row.expires_at) < Date.now() + 60_000) {
@@ -83,12 +104,12 @@ async function access(ctx: Ctx) {
 }
 
 export async function status(ctx: Ctx) {
-  const rows = await admin(`google_connections?user_id=eq.${ctx.userId}&select=email,scopes,expires_at,updated_at`);
+  const rows = asList(await admin(`google_connections?user_id=eq.${ctx.userId}&select=email,scopes,expires_at,updated_at`));
   return { connected: Boolean(rows[0]), connection: rows[0] || null };
 }
 
 export async function disconnect(ctx: Ctx) {
-  const rows = await admin(`google_connections?user_id=eq.${ctx.userId}&select=access_token,refresh_token`);
+  const rows = asList(await admin(`google_connections?user_id=eq.${ctx.userId}&select=access_token,refresh_token`));
   const sealed = rows[0]?.refresh_token || rows[0]?.access_token;
   if (sealed) {
     try {
