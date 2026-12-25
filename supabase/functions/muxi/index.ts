@@ -329,10 +329,10 @@ async function generateFromFiles(system: string, history: Json[], think: boolean
   const models = choose(think ? PROVIDERS.gemini.think : PROVIDERS.gemini.core, available).slice(0, 3);
   let last = '';
   let code = 0;
-  // The first model gets a second chance at the end: overload errors are usually brief.
-  for (const model of [...models, models[0]]) {
+  // Keep file questions responsive: try two compatible models, then fail cleanly.
+  for (const model of models.slice(0, 2)) {
     let text = '';
-    const wait = patience(signal, 2 * FIRST_REPLY_MS);
+    const wait = patience(signal, FIRST_REPLY_MS);
     try {
       const res = await fetch(`${GEMINI}/models/${model}:streamGenerateContent?alt=sse`, {
         method: 'POST', signal: wait.signal,
