@@ -56,11 +56,30 @@ export function voiced(samples: Float32Array): [number, number] {
   return [Math.max(0, from - 240), Math.min(samples.length, to + 960)];
 }
 
+/** Combines abort signals. AbortSignal.any is missing in some WebViews. */
+function together(signals: AbortSignal[]): AbortSignal {
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any(signals);
+  const control = new AbortController();
+  const stop = () => control.abort();
+  for (const s of signals) {
+    if (s.aborted) { control.abort(); break; }
+    s.addEventListener('abort', stop, { once: true });
+  }
+  return control.signal;
+}
+
+function timed(ms: number): AbortSignal {
+  if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
+  const control = new AbortController();
+  setTimeout(() => control.abort(), ms);
+  return control.signal;
+}
+
 async function fetchSpeech(text: string, voice: string, rate: number, signal: AbortSignal): Promise<ArrayBuffer> {
   const { data } = await supabase.auth.getSession();
   if (!data.session) throw new Error('signed out');
   const res = await fetch(SPEECH_URL, {
-    method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]), body: JSON.stringify({ text, voice, rate }),
+    method: 'POST', signal: together([signal, timed(30_000)]), body: JSON.stringify({ text, voice, rate }),
     headers: { Authorization: `Bearer ${data.session.access_token}`, apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
   });
   if (!res.ok) throw new Error(`speech returned ${res.status}`);
@@ -80,7 +99,7 @@ export async function readAloud(text: string, { voice = DEFAULT_VOICE, rate = 1,
     const context = new AudioContext();
     void context.resume().catch(() => {});
     const quit = new AbortController();
-    const cancel = AbortSignal.any([signal, quit.signal]);
+    const cancel = together([signal, quit.signal]);
     // A failure is reported when its turn comes, so earlier pieces still play.
     const queue = new Map<number, Promise<ArrayBuffer | null>>();
     const get = (i: number) => {

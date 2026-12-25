@@ -241,7 +241,8 @@ export class LiveSession {
   }
 
   private capture(samples: Float32Array) {
-    const fresh = this.resampler!.push(samples);
+    if (!this.resampler) return;
+    const fresh = this.resampler.push(samples);
     const joined = new Int16Array(this.pending.length + fresh.length);
     joined.set(this.pending);
     joined.set(fresh, this.pending.length);
@@ -268,7 +269,7 @@ export class LiveSession {
   }
 
   private send(pcm: Int16Array) {
-    this.socket!.send(JSON.stringify({ realtimeInput: { audio: { data: encode(pcm), mimeType: 'audio/pcm;rate=16000' } } }));
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ realtimeInput: { audio: { data: encode(pcm), mimeType: 'audio/pcm;rate=16000' } } }));
   }
 
   private end(error?: string) {

@@ -561,7 +561,8 @@ function AgentsPage({ notify, agents, active, reload, onUse }: Common & { agents
   if (edit) {
     const save = async (e: FormEvent) => {
       e.preventDefault();
-      const values = { name: edit.name!.trim(), description: edit.description?.trim() ?? '', instructions: edit.instructions!.trim() };
+      const values = { name: (edit.name ?? '').trim(), description: edit.description?.trim() ?? '', instructions: (edit.instructions ?? '').trim() };
+      if (!values.name || !values.instructions) return;
       if (await attempt(notify, async () => {
         ok(edit.id ? await supabase.from('agents').update(values).eq('id', edit.id).select() : await supabase.from('agents').insert({ ...values, user_id: await userId() }).select());
         await reload();
