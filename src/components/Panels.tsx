@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Check, Pencil, Pin, PinOff, Plus, Square, Trash2, Volume2, X } from 'lucide-react';
-import { clearMemories, deleteAccount, deleteAllChats, exportData, ok, openFile, removeFile, userId } from '../lib/api';
+import { clearMemories, deleteAccount, deleteAllChats, exportData, googleStart, googleStatus, ok, openFile, removeFile, savePrefs, userId } from '../lib/api';
 import { DEFAULT_VOICE, READING_VOICES } from '../lib/config';
 import { readAloud } from '../lib/speech';
 import { supabase } from '../lib/supabase';
@@ -133,6 +133,10 @@ function Settings({ notify, prefs, setPrefs, email }: Common & { prefs: Prefs; s
   const [password, setPassword] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [google, setGoogle] = useState<{ connected: boolean; email?: string }>({ connected: false });
+  const [connectingGoogle, setConnectingGoogle] = useState(false);
+  useEffect(() => { void googleStatus().then((value) => setGoogle({ connected: value.connected, email: value.connection?.email })).catch(() => {}); }, []);
+  const connectGoogle = async () => { setConnectingGoogle(true); try { const { url } = await googleStart(); window.location.assign(url); } catch { notify('Google connection could not be started.'); setConnectingGoogle(false); } };
   useEffect(() => {
     void (async () => {
       const { data } = await supabase.from('profiles').select('display_name').eq('user_id', await userId()).maybeSingle();
@@ -170,6 +174,10 @@ function Settings({ notify, prefs, setPrefs, email }: Common & { prefs: Prefs; s
     <label>Reading voice<select value={readingVoice} onChange={(e) => setPrefs({ readingVoice: e.target.value })}>{Object.entries(READING_VOICES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
     <label>Reading speed<select value={prefs.readingRate ?? 1} onChange={(e) => setPrefs({ readingRate: Number(e.target.value) })}><option value={0.85}>Slower</option><option value={1}>Normal</option><option value={1.2}>Faster</option></select></label>
     <button className="secondary" onClick={() => void sample()}>{playing ? <Square /> : <Volume2 />} {playing ? 'Stop' : 'Hear this voice'}</button>
+    <hr />
+    <p className="note">Google integrations</p>
+    <p className="note">{google.connected ? `Connected${google.email ? ` as ${google.email}` : ''}. Calendar, Gmail, Drive and Sheets are ready for Muxi.` : 'Connect Google to let Muxi read your calendar, Gmail, Drive and Sheets with your approval.'}</p>
+    <button className="secondary" disabled={connectingGoogle} onClick={() => void connectGoogle()}>{connectingGoogle ? 'Opening Google…' : google.connected ? 'Reconnect Google' : 'Connect Google'}</button>
     <label className="switch">Use memory in chats<input type="checkbox" role="switch" checked={prefs.memoryEnabled !== false} onChange={(e) => setPrefs({ memoryEnabled: e.target.checked })} /></label>
     <hr />
     <p className="note">Your data</p>
