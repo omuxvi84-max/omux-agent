@@ -38,6 +38,13 @@ export default function Composer({ name, busy, think, search, setThink, setSearc
       finally { setUploading((n) => n - 1); }
     }));
   };
+  const drop = (id: string) => {
+    setFiles((now) => {
+      const gone = now.find((x) => x.id === id);
+      if (gone?.preview) URL.revokeObjectURL(gone.preview);
+      return now.filter((x) => x.id !== id);
+    });
+  };
   const send = async () => {
     if (!ready || busy) return;
     const draft = { text: text.trim(), files };
@@ -47,6 +54,8 @@ export default function Composer({ name, busy, think, search, setThink, setSearc
       // Do not lose what the user wrote.
       setText((now) => now || draft.text);
       setFiles((now) => (now.length ? now : draft.files));
+    } else {
+      for (const f of draft.files) if (f.preview) URL.revokeObjectURL(f.preview);
     }
   };
 
@@ -55,7 +64,7 @@ export default function Composer({ name, busy, think, search, setThink, setSearc
       onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void add([...e.dataTransfer.files]); }}>
       {(files.length > 0 || uploading > 0) && (
         <div className="files">
-          {files.map((f) => <span className="file" key={f.id}>{f.preview ? <img src={f.preview} alt="" /> : <FileText />} <span>{f.name}</span><button type="button" className="icon" aria-label={`Remove ${f.name}`} onClick={() => setFiles((now) => now.filter((x) => x.id !== f.id))}><X /></button></span>)}
+          {files.map((f) => <span className="file" key={f.id}>{f.preview ? <img src={f.preview} alt="" /> : <FileText />} <span>{f.name}</span><button type="button" className="icon" aria-label={`Remove ${f.name}`} onClick={() => drop(f.id)}><X /></button></span>)}
           {uploading > 0 && <span className="file"><LoaderCircle className="spin" /> Uploading</span>}
         </div>
       )}

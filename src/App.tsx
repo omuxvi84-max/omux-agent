@@ -201,7 +201,7 @@ export default function App() {
               {chat.loading && <p className="working">Loading</p>}
               {chat.messages.map((m, i) => {
                 const last = i === chat.messages.length - 1;
-                return <MessageItem key={m.id} message={m} last={last && !chat.busy} status={last ? chat.status : ''} reading={reading?.id === m.id ? reading.phase : null} onRetry={() => void chat.retry({ think, search })} onSpeak={speak} />;
+                return <MessageItem key={m.id} message={m} last={last && !chat.busy} status={last ? chat.status : ''} reading={reading?.id === m.id ? reading.phase : null} onRetry={() => void chat.retry({ think, search, model: prefs.model ?? null })} onSpeak={speak} />;
               })}
               {!chat.busy && approvals.rows.map((a) => (
                 <section className="approval" key={a.id} aria-label="Permission request">

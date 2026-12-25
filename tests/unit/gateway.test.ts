@@ -187,6 +187,12 @@ it('will not delete an account without confirmation', async () => {
   expect((await call('account', {}, 'DELETE')).status).toBe(400);
 });
 
+it('disconnects Google for the signed-in user', async () => {
+  const res = await call('google', undefined, 'DELETE');
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ connected: false, connection: null });
+});
+
 it('lists working models grouped by provider', async () => {
   const res = await call('models', undefined, 'GET');
   expect(res.status).toBe(200);
