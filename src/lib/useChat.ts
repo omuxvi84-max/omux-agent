@@ -70,7 +70,12 @@ export function useChat(notify: (text: string) => void) {
     const channel = supabase.channel(`chat-${id}-${uid()}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: `conversation_id=eq.${id}` }, (change) => {
         if (aborts.current.has(id)) return; // our own stream is already updating the screen
-        if (change.eventType === 'DELETE') return setMessages((now) => now.filter((m) => m.id !== change.old.id));
+        if (change.eventType === 'DELETE') {
+          const gone = (change.old as { id?: string } | null)?.id;
+          if (gone) setMessages((now) => now.filter((m) => m.id !== gone));
+          return;
+        }
+        if (!(change.new as { id?: string } | null)?.id) return;
         const row = tidy(change.new);
         if (row.role !== 'user' && row.role !== 'assistant') return;
         setMessages((now) => [...now.filter((m) => m.id !== row.id), row].sort((a, b) => a.seq - b.seq));

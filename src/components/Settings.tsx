@@ -221,7 +221,7 @@ function ModelsPage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPre
   const [loaded, setLoaded] = useState(false);
   const selected = prefs.model;
   useEffect(() => {
-    void listModels().then((data) => setProviders(data.providers ?? [])).catch(() => notify('Models could not be loaded. Check your connection.'))
+    void listModels().then((data) => setProviders(Array.isArray(data?.providers) ? data.providers : [])).catch(() => notify('Models could not be loaded. Check your connection.'))
       .finally(() => setLoaded(true));
   }, [notify]);
   const pick = (provider: string, id: string) => setPrefs({ model: { provider, id } });
@@ -238,7 +238,7 @@ function ModelsPage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPre
         <section key={p.id} className="settings-group">
           <h3>{p.label}{!p.configured ? ' · not configured' : p.reachable ? '' : ' · unreachable'}</h3>
           <div className="choice-grid">
-            {p.models.map((m) => {
+            {(Array.isArray(p.models) ? p.models : []).map((m) => {
               const on = selected?.provider === p.id && selected?.id === m.id;
               return (
                 <button key={m.id} type="button" role="radio" aria-checked={on} disabled={!p.configured}
@@ -343,8 +343,11 @@ function IntegrationsPage({ notify }: Common) {
   useEffect(() => { void googleStatus().then((v) => setGoogle({ connected: v.connected, email: v.connection?.email })).catch(() => {}); }, []);
   const connect = async () => {
     setConnecting(true);
-    try { const { url } = await googleStart(); window.location.assign(url); }
-    catch { notify('Google connection could not be started.'); setConnecting(false); }
+    try {
+      const { url } = await googleStart();
+      if (typeof url !== 'string' || !url.startsWith('https://')) throw new Error('bad url');
+      window.location.assign(url);
+    } catch { notify('Google connection could not be started.'); setConnecting(false); }
   };
   const disconnect = async () => {
     if (!confirm('Disconnect Google from Muxi?')) return;

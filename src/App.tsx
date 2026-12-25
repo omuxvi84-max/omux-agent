@@ -104,9 +104,9 @@ export default function App() {
   const [menu, setMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const [reading, setReading] = useState<{ id: string; phase: 'loading' | 'playing' } | null>(null);
-  const [offline, setOffline] = useState(!navigator.onLine);
+  const [offline, setOffline] = useState(typeof navigator.onLine === 'boolean' ? !navigator.onLine : false);
   useEffect(() => {
-    const update = () => setOffline(!navigator.onLine);
+    const update = () => setOffline(typeof navigator.onLine === 'boolean' ? !navigator.onLine : false);
     addEventListener('online', update);
     addEventListener('offline', update);
     return () => { removeEventListener('online', update); removeEventListener('offline', update); };

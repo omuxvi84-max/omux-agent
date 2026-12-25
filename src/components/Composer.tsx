@@ -75,7 +75,7 @@ export default function Composer({ name, busy, think, search, offline, setThink,
         onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void add([...e.clipboardData.files]); } }}
         onKeyDown={(e) => {
           // On touch keyboards Enter makes a new line; there is a send button right there.
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); void send(); }
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches) { e.preventDefault(); void send(); }
         }} />
       <div className="row">
         <button type="button" className="pill" aria-pressed={think} onClick={() => setThink(!think)}><Brain /> DeepThink</button>

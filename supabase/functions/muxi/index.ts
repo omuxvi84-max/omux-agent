@@ -206,6 +206,8 @@ async function authenticate(req: Request): Promise<Ctx> {
   return { token, userId: user.id, email: typeof user.email === 'string' ? user.email : '' };
 }
 
+const asList = (v: unknown): any[] => Array.isArray(v) ? v : [];
+
 async function db(ctx: Ctx, path: string, method = 'GET', body?: unknown): Promise<any> {
   const res = await fetch(`${env('SUPABASE_URL')}/rest/v1/${path}`, {
     method,
@@ -518,7 +520,7 @@ async function attachFiles(ctx: Ctx, history: Json[]): Promise<boolean> {
   for (const m of [...history].slice(-6).reverse()) {
     const ids = (Array.isArray(m.attachments) ? m.attachments : []).map((a: Json) => a.id).filter(isUuid);
     if (!ids.length) continue;
-    const files = await db(ctx, `stored_files?id=in.(${ids.join(',')})&select=object_path,original_filename,content_type,file_size`);
+    const files = asList(await db(ctx, `stored_files?id=in.(${ids.join(',')})&select=object_path,original_filename,content_type,file_size`));
     const loaded = await Promise.all(files.map(async (f: Json) => {
       if (f.file_size > MAX_INLINE_BYTES) return { f, bytes: null as Uint8Array | null, skip: 'too-large' as const };
       const res = await fetch(`${env('SUPABASE_URL')}/storage/v1/object/authenticated/${BUCKET}/${f.object_path.split('/').map(encodeURIComponent).join('/')}`, {
@@ -548,15 +550,16 @@ async function attachFiles(ctx: Ctx, history: Json[]): Promise<boolean> {
 }
 
 async function preferences(ctx: Ctx): Promise<Json> {
-  return (await db(ctx, `preferences?user_id=eq.${ctx.userId}&select=tools`))[0]?.tools ?? {};
+  const tools = asList(await db(ctx, `preferences?user_id=eq.${ctx.userId}&select=tools`))[0]?.tools;
+  return tools && typeof tools === 'object' && !Array.isArray(tools) ? tools : {};
 }
 
 async function systemPrompt(ctx: Ctx, prefs: Json, agentId: string | null, timezone: string): Promise<string> {
-  const [memories, agents, profile] = await Promise.all([
+  const [memories, agents, profile] = (await Promise.all([
     prefs.memoryEnabled === false ? [] : db(ctx, 'memories?select=content,memory_value&order=pinned.desc,created_at.desc&limit=40'),
     isUuid(agentId) ? db(ctx, `agents?id=eq.${agentId}&select=name,instructions`) : [],
     db(ctx, `profiles?user_id=eq.${ctx.userId}&select=display_name`),
-  ]);
+  ])).map(asList);
   let now = new Date().toUTCString();
   try { now = new Date().toLocaleString('en-GB', { timeZone: timezone, dateStyle: 'full', timeStyle: 'short' }); } catch { /* unknown zone */ }
   const notes = memories.map((m: Json) => m.content || m.memory_value).filter(Boolean);
@@ -849,16 +852,21 @@ async function chat(req: Request, ctx: Ctx): Promise<Response> {
           let system = await systemPrompt(ctx, prefs, conversation.agent_id, clip(body.timezone, 60) || 'UTC');
           const native = await attachFiles(ctx, history);
           if (body.search === true) {
-            send({ type: 'status', text: 'Searching the web' });
-            const latest = history.at(-1)!.content;
-            const previous = history.filter((m) => m.role === 'user').at(-2)?.content ?? '';
-            // A short follow-up ("and tomorrow?") only makes sense with the question before it.
-            const { result, note } = await runTool(ctx, 'web_search', JSON.stringify({ query: latest.length < 30 && previous ? `${previous.slice(0, 200)} ${latest}` : latest }), sources, videos);
-            notes.push(note);
-            send({ type: 'tool', ...note });
-            system += note.status === 'done'
-              ? `\nWeb results. Cite the ones you use inline as [1], [2]:\n${result}`
-              : '\nWeb search failed. Tell the user you could not search and answer from what you know.';
+            const last = history.at(-1);
+            const latest = String(last?.content ?? '').trim();
+            const attached = asList(last?.attachments).map((a: Json) => String(a?.name ?? '')).filter(Boolean).join(' ');
+            const query = latest || attached;
+            if (query) {
+              send({ type: 'status', text: 'Searching the web' });
+              const previous = history.filter((m) => m.role === 'user').at(-2)?.content ?? '';
+              // A short follow-up ("and tomorrow?") only makes sense with the question before it.
+              const { result, note } = await runTool(ctx, 'web_search', JSON.stringify({ query: latest.length < 30 && previous ? `${previous.slice(0, 200)} ${latest}` : query }), sources, videos);
+              notes.push(note);
+              send({ type: 'tool', ...note });
+              system += note.status === 'done'
+                ? `\nWeb results. Cite the ones you use inline as [1], [2]:\n${result}`
+                : '\nWeb search failed. Tell the user you could not search and answer from what you know.';
+            }
           }
           if (native) {
             send({ type: 'status', text: 'Reading your files' });
