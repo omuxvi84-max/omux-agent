@@ -3,8 +3,11 @@
 //
 //   GET    /muxi/health       public liveness check
 //   GET    /muxi/diagnostics  which providers and models answer (signed in)
+//   GET    /muxi/models       working models grouped by provider
 //   POST   /muxi/chat         agent turn, streamed as Server-Sent Events
 //   POST   /muxi/live         single-use Gemini Live token
+//   GET    /muxi/google-start / google-status / google-callback
+//   DELETE /muxi/google       disconnect Google
 //   GET    /muxi/export       machine-readable copy of the caller's data
 //   DELETE /muxi/account      permanently delete the caller's account
 

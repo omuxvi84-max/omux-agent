@@ -78,7 +78,7 @@ function Hub({ onPage, email, onClose }: Common & { onPage: (p: SettingsPage) =>
         <div className="avatar">{profile?.avatar_url ? <img src={profile.avatar_url} alt="" /> : <User />}</div>
         <div>
           <strong>{profile?.display_name || email || 'Signed in'}</strong>
-          <small>{profile?.username ? `@${profile.username}` : 'Muxi account'}</small>
+          <small>{profile?.username ? `@${profile.username}` : email || 'Muxi account'}</small>
         </div>
       </div>
       {GROUPS.map((group) => (
@@ -98,11 +98,16 @@ function Hub({ onPage, email, onClose }: Common & { onPage: (p: SettingsPage) =>
         </section>
       ))}
       <button className="secondary" onClick={onClose}>Done</button>
+      <button className="text" onClick={() => void supabase.auth.signOut({ scope: 'local' })}><LogOut /> Sign out</button>
     </div>
   );
 }
 
 /* ---------- Profile ---------- */
+
+const TIMEZONES: string[] = typeof Intl !== 'undefined' && 'supportedValuesOf' in Intl
+  ? (Intl as typeof Intl & { supportedValuesOf: (k: 'timeZone') => string[] }).supportedValuesOf('timeZone')
+  : ['Africa/Blantyre', 'Africa/Johannesburg', 'UTC', 'Europe/London', 'America/New_York'];
 
 function ProfilePage({ notify }: Common) {
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -162,7 +167,13 @@ function ProfilePage({ notify }: Common) {
       <label>Display name<input value={name} maxLength={100} autoComplete="name" onChange={(e) => setName(e.target.value)} /></label>
       <label>Username<input value={username} maxLength={30} autoComplete="username" placeholder="yourname" onChange={(e) => setUsername(e.target.value.toLowerCase())} /></label>
       <label>Bio<textarea rows={3} maxLength={500} value={bio} placeholder="A little about you" onChange={(e) => setBio(e.target.value)} /></label>
-      <label>Time zone<input value={timezone} maxLength={60} autoComplete="off" onChange={(e) => setTimezone(e.target.value)} /></label>
+      <label>Time zone
+        <select value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+          {(TIMEZONES.includes(timezone) ? TIMEZONES : [timezone, ...TIMEZONES]).map((z) => (
+            <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>
+          ))}
+        </select>
+      </label>
       <button className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button>
     </form>
   );
@@ -383,7 +394,7 @@ function AboutPage() {
 
 /* ---------- Privacy ---------- */
 
-function PrivacyPage({ notify, email }: Common & { email: string }) {
+function PrivacyPage({ notify, email, prefs, setPrefs }: Common & { email: string; prefs: Prefs; setPrefs: (p: Prefs) => void }) {
   const [typed, setTyped] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -391,6 +402,9 @@ function PrivacyPage({ notify, email }: Common & { email: string }) {
   return (
     <div className="fields">
       <p className="note">Your chats, files and memories are private to your account. You can take them with you or remove them at any time.</p>
+      <label className="switch">In-app notifications
+        <input type="checkbox" role="switch" checked={prefs.notificationsEnabled !== false} onChange={(e) => setPrefs({ notificationsEnabled: e.target.checked })} />
+      </label>
       <button className="secondary" disabled={exporting} onClick={async () => {
         setExporting(true);
         if (await attempt(notify, exportData)) notify('Your data export was downloaded.');
@@ -529,7 +543,7 @@ export default function Settings(props: Props) {
       case 'appearance': return <AppearancePage notify={notify} prefs={prefs} setPrefs={setPrefs} />;
       case 'integrations': return <IntegrationsPage notify={notify} />;
       case 'about': return <AboutPage />;
-      case 'privacy': return <PrivacyPage notify={notify} email={email} />;
+      case 'privacy': return <PrivacyPage notify={notify} email={email} prefs={prefs} setPrefs={setPrefs} />;
       case 'support': return <Support notify={notify} />;
       case 'memory': return <MemoryPage notify={notify} prefs={prefs} />;
       case 'tasks': return <TasksPage notify={notify} />;

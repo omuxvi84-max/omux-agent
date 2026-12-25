@@ -69,6 +69,16 @@ export default function App() {
   const [think, setThink] = useState(false);
   const [search, setSearch] = useState(false);
   const [filter, setFilter] = useState('');
+  const [hits, setHits] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    const q = filter.trim();
+    if (q.length < 2) { setHits(new Set()); return; }
+    const wait = window.setTimeout(() => {
+      void supabase.from('messages').select('conversation_id').ilike('content', `%${q.replace(/[%_]/g, '')}%`).limit(80)
+        .then(({ data }) => setHits(new Set((data ?? []).map((r) => String(r.conversation_id)))));
+    }, 250);
+    return () => clearTimeout(wait);
+  }, [filter]);
   const [menu, setMenu] = useState<string | null>(null);
   const [reading, setReading] = useState<{ id: string; phase: 'loading' | 'playing' } | null>(null);
   const [offline, setOffline] = useState(!navigator.onLine);
@@ -84,7 +94,7 @@ export default function App() {
   const fallback = agents.rows.find((a) => a.id === prefs.activeAgentId) ?? agents.rows.find((a) => a.is_default);
   const agent = chat.conversationId ? agents.rows.find((a) => a.id === current?.agent_id) : fallback;
   const name = agent && !agent.is_default ? agent.name : 'Muxi';
-  const unread = notifications.rows.filter((n) => !n.read_at).length;
+  const unread = prefs.notificationsEnabled === false ? 0 : notifications.rows.filter((n) => !n.read_at).length;
 
   const reader = useRef<AbortController | null>(null);
   const hush = useCallback(() => { reader.current?.abort(); reader.current = null; setReading(null); }, []);
@@ -146,7 +156,7 @@ export default function App() {
     setDeciding('');
   };
 
-  const shown = conversations.rows.filter((c) => c.title.toLowerCase().includes(filter.trim().toLowerCase()));
+  const shown = conversations.rows.filter((c) => c.title.toLowerCase().includes(filter.trim().toLowerCase()) || hits.has(c.id));
   const empty = !chat.messages.length && !chat.loading;
 
   // Splash until the session and profile are known; onboarding for new accounts.

@@ -1,6 +1,6 @@
 # Android release
 
-Every push to `main` runs **Test and build APK**: it tests the real backend and app, builds the signed APK, then starts it on an Android 15 emulator. Download it from the run page under **Artifacts > muxi-release-apk**.
+Every push to `main` (and a manual **Run workflow**) runs **Build release APK**: it typechecks, tests, builds the signed APK and uploads it. Download it from the run page under **Artifacts > muxi-release-apk**.
 
 ## Keep one signing key
 
