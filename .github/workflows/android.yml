@@ -1,9 +1,14 @@
 name: Build release APK
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Build and upload the release APK"
+        required: false
+        default: true
+        type: boolean
+
 
 permissions:
   contents: read
