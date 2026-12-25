@@ -29,7 +29,11 @@ export default function Composer({ name, busy, think, search, setThink, setSearc
     const batch = picked.slice(0, Math.max(0, room));
     setUploading((n) => n + batch.length);
     await Promise.all(batch.map(async (f) => {
-      try { const saved = await upload(f); setFiles((now) => [...now, saved]); }
+      try {
+        const preview = f.type.startsWith('image/') ? URL.createObjectURL(f) : undefined;
+        const saved = await upload(f);
+        setFiles((now) => [...now, { ...saved, preview }]);
+      }
       catch (e) { notify(e instanceof Error ? e.message : `${f.name} could not be uploaded.`); }
       finally { setUploading((n) => n - 1); }
     }));
@@ -51,7 +55,7 @@ export default function Composer({ name, busy, think, search, setThink, setSearc
       onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void add([...e.dataTransfer.files]); }}>
       {(files.length > 0 || uploading > 0) && (
         <div className="files">
-          {files.map((f) => <span className="file" key={f.id}><FileText /> <span>{f.name}</span><button type="button" className="icon" aria-label={`Remove ${f.name}`} onClick={() => setFiles((now) => now.filter((x) => x.id !== f.id))}><X /></button></span>)}
+          {files.map((f) => <span className="file" key={f.id}>{f.preview ? <img src={f.preview} alt="" /> : <FileText />} <span>{f.name}</span><button type="button" className="icon" aria-label={`Remove ${f.name}`} onClick={() => setFiles((now) => now.filter((x) => x.id !== f.id))}><X /></button></span>)}
           {uploading > 0 && <span className="file"><LoaderCircle className="spin" /> Uploading</span>}
         </div>
       )}

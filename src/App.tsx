@@ -216,7 +216,7 @@ export default function App() {
         {offline && <p className="offline" role="status">You are offline. Reconnect to talk to Muxi.</p>}
         <Composer {...{ name, think, search, setThink, setSearch, notify }} busy={chat.busy} onStop={chat.stop}
           onVoice={() => { hush(); setVoice(true); }}
-          onSend={(text, files) => { hush(); pinned.current = true; return chat.send(text, files, { think, search, agentId: fallback?.id ?? null }); }} />
+          onSend={(text, files) => { hush(); pinned.current = true; return chat.send(text, files, { think, search, agentId: fallback?.id ?? null, model: prefs.model ?? null }); }} />
       </main>
 
       {settings && <Settings page={settings} onPage={setSettings} onClose={() => setSettings(null)} {...{ notify, prefs, setPrefs, email }} agents={agents.rows} active={fallback} reloadAgents={agents.reload}

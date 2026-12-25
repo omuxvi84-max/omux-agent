@@ -1,10 +1,14 @@
 export type Source = { title: string; url: string };
+export type Video = { id: string; title: string; channel: string; thumb: string; url: string };
 export type ToolNote = { name: string; status: 'done' | 'failed' | 'awaiting_approval'; summary: string };
-export type Attachment = { id: string; name: string; type: string };
+export type Attachment = { id: string; name: string; type: string; preview?: string };
+export type ModelChoice = { provider: string; id: string };
+export type ModelInfo = { id: string; label: string; free: boolean; think: boolean; verified: boolean };
+export type ModelProvider = { id: string; label: string; configured: boolean; reachable: boolean; models: ModelInfo[] };
 export type Message = {
   id: string; role: 'user' | 'assistant'; content: string; status: 'streaming' | 'complete' | 'error';
   error: string | null; attachments: Attachment[]; seq: number; created_at: string;
-  metadata: { sources: Source[]; tools: ToolNote[]; stopped?: boolean };
+  metadata: { sources: Source[]; tools: ToolNote[]; videos?: Video[]; stopped?: boolean };
 };
 export type Conversation = { id: string; title: string; pinned: boolean; agent_id: string | null; last_message_at: string };
 export type Agent = { id: string; name: string; description: string; instructions: string; is_default: boolean; icon: string };
@@ -37,4 +41,5 @@ export type Prefs = {
   appearance?: Appearance;
   notificationsEnabled?: boolean;
   onboardingDone?: boolean;
+  model?: ModelChoice | null;
 };

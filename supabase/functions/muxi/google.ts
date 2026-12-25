@@ -1,6 +1,9 @@
 type Json = Record<string, any>;
 type Ctx = { token: string; userId: string; email: string };
-const env = (name: string) => (globalThis as any).Deno?.env.get(name) ?? '';
+const env = (name: string): string => {
+  const g = globalThis as any;
+  return ((g.Deno ? g.Deno.env.get(name) : g.process?.env?.[name]) ?? '').trim();
+};
 const base = () => env('SUPABASE_URL');
 const adminHeaders = () => ({ apikey: env('SUPABASE_SERVICE_ROLE_KEY'), Authorization: `Bearer ${env('SUPABASE_SERVICE_ROLE_KEY')}`, 'Content-Type': 'application/json' });
 const b64 = (bytes: Uint8Array) => { let s = ''; for (const b of bytes) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
