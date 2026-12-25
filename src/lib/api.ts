@@ -1,6 +1,6 @@
 import { GATEWAY_URL, SUPABASE_ANON_KEY } from './config';
 import { supabase } from './supabase';
-import type { Attachment, Message, Prefs, StoredFile } from './types';
+import type { Attachment, Message, Prefs, Profile, StoredFile } from './types';
 
 const BUCKET = 'omux-user-files';
 export const MAX_FILE_BYTES = 12 * 1024 * 1024;
@@ -175,4 +175,100 @@ export async function saveSpoken(conversationId: string | null, agentId: string 
     if (content) ok(await supabase.from('messages').insert({ conversation_id: conversation, user_id: id, role, content, status: 'complete', metadata: { voice: true } }).select('id'));
   }
   return conversation;
+}
+
+/* ---------- Notifications ---------- */
+
+export async function listNotifications(limit = 100) {
+  return ok(await supabase.from('notifications')
+    .select('id,type,title,body,data,read_at,created_at')
+    .order('created_at', { ascending: false }).limit(limit));
+}
+
+export async function markNotificationRead(id: string) {
+  return ok(await supabase.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', id).select('id,read_at'));
+}
+
+export async function markAllNotificationsRead() {
+  const id = await userId();
+  return ok(await supabase.from('notifications').update({ read_at: new Date().toISOString() }).eq('user_id', id).is('read_at', null).select('id'));
+}
+
+export async function deleteNotification(id: string) {
+  return ok(await supabase.from('notifications').delete().eq('id', id).select('id'));
+}
+
+export async function clearNotifications() {
+  const id = await userId();
+  return ok(await supabase.from('notifications').delete().eq('user_id', id).select('id'));
+}
+
+/* ---------- Support ---------- */
+
+export async function listSupportTickets() {
+  return ok(await supabase.from('support_tickets')
+    .select('id,subject,category,message,status,priority,created_at,updated_at')
+    .order('created_at', { ascending: false }).limit(100));
+}
+
+export async function createSupportTicket(input: { subject: string; category: string; message: string; priority?: string }) {
+  const id = await userId();
+  return ok(await supabase.from('support_tickets').insert({
+    user_id: id,
+    subject: input.subject.trim().slice(0, 160),
+    category: input.category,
+    message: input.message.trim().slice(0, 4000),
+    priority: input.priority ?? 'normal',
+  }).select('id,subject,category,message,status,priority,created_at,updated_at').single());
+}
+
+/* ---------- Profile ---------- */
+
+export async function getProfile(): Promise<Profile | null> {
+  const id = await userId();
+  const { data, error } = await supabase.from('profiles')
+    .select('user_id,display_name,username,avatar_url,bio,timezone,locale,onboarded_at')
+    .eq('user_id', id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return (data as Profile | null) ?? null;
+}
+
+export async function saveProfile(patch: Partial<Omit<Profile, 'user_id'>>) {
+  const id = await userId();
+  const clean: Record<string, unknown> = { user_id: id };
+  if (patch.display_name !== undefined) clean.display_name = patch.display_name?.trim().slice(0, 100) || null;
+  if (patch.username !== undefined) clean.username = patch.username?.trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 30) || null;
+  if (patch.avatar_url !== undefined) clean.avatar_url = patch.avatar_url;
+  if (patch.bio !== undefined) clean.bio = patch.bio.slice(0, 500);
+  if (patch.timezone !== undefined) clean.timezone = patch.timezone.slice(0, 60);
+  if (patch.locale !== undefined) clean.locale = patch.locale.slice(0, 10);
+  if (patch.onboarded_at !== undefined) clean.onboarded_at = patch.onboarded_at;
+  return ok(await supabase.from('profiles').upsert(clean).select('user_id,display_name,username,avatar_url,bio,timezone,locale,onboarded_at').single());
+}
+
+const AVATAR_BUCKET = 'omux-avatars';
+export async function uploadAvatar(file: File): Promise<string> {
+  const type = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ? file.type : '';
+  if (!type) throw new Error('Use a JPG, PNG or WebP image.');
+  if (file.size > 2 * 1024 * 1024) throw new Error('That image is larger than 2 MB.');
+  const id = await userId();
+  const ext = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : 'jpg';
+  const path = `${id}/avatar-${Date.now()}.${ext}`;
+  ok(await supabase.storage.from(AVATAR_BUCKET).upload(path, file, { contentType: type, upsert: true }));
+  const { data } = supabase.storage.from(AVATAR_BUCKET).getPublicUrl(path);
+  return data.publicUrl;
+}
+
+export async function removeAvatar() {
+  const id = await userId();
+  const { data } = await supabase.storage.from(AVATAR_BUCKET).list(id);
+  if (data?.length) await supabase.storage.from(AVATAR_BUCKET).remove(data.map((f) => `${id}/${f.name}`));
+  return saveProfile({ avatar_url: null });
+}
+
+/* ---------- Onboarding ---------- */
+
+export async function completeOnboarding(input: { displayName: string; personality: string; timezone: string }) {
+  await saveProfile({ display_name: input.displayName, timezone: input.timezone, onboarded_at: new Date().toISOString() });
+  await savePrefs({ personality: input.personality, onboardingDone: true });
 }
