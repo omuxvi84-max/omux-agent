@@ -103,7 +103,7 @@ function CodeBlock({ children }: { children: ReactNode }) {
 function FileChip({ file }: { file: Attachment }) {
   const [src, setSrc] = useState(file.preview ?? null);
   useEffect(() => {
-    if (src || !file.type.startsWith('image/')) return;
+    if (src || !file.type?.startsWith('image/')) return;
     let live = true;
     void previewAttachment(file.id).then((url) => { if (live && url) setSrc(url); });
     return () => { live = false; };
@@ -120,7 +120,7 @@ function MessageItem({ message: m, last, status, reading, onRetry, onSpeak }: Pr
     const clips = youtubeVideos(m.content);
     return (
       <article className="message user" aria-label="You">
-        {m.attachments.map((a) => <FileChip key={a.id} file={a} />)}
+        {(m.attachments ?? []).map((a) => <FileChip key={a.id} file={a} />)}
         {m.content && <UserText text={m.content} />}
         {clips.length > 0 && <div className="yt-list">{clips.map((v) => <VideoCard key={v.id} video={v} />)}</div>}
       </article>

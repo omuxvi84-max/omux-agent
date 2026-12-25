@@ -502,13 +502,14 @@ function TasksPage({ notify }: Common) {
   const [editId, setEditId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const change = (work: () => Promise<unknown>) => attempt(notify, async () => { await work(); await reload(); });
-  const open = rows.filter((t) => t.status !== 'completed');
-  const done = rows.filter((t) => t.status === 'completed');
-  return <>
-    <AddLine label="Add a task" onAdd={(title) => change(async () => ok(await supabase.from('tasks').insert({ user_id: await userId(), title }).select()))} />
-    {loaded && !rows.length && <p className="empty">Nothing to do yet. You can also ask Muxi to add a task.</p>}
-    <ul className="list">{[...open, ...done].map((t) => {
-      const complete = t.status === 'completed';
+    const open = rows.filter((t) => t.status !== 'completed');
+    const done = rows.filter((t) => t.status === 'completed');
+    return <>
+      <AddLine label="Add a task" onAdd={(title) => change(async () => ok(await supabase.from('tasks').insert({ user_id: await userId(), title }).select()))} />
+      {loaded && !rows.length && <p className="empty">Nothing to do yet. You can also ask Muxi to add a task.</p>}
+      <ul className="list">{[...open, ...done].map((t) => {
+        const complete = t.status === 'completed';
+        const failed = t.status === 'failed';
       if (editId === t.id) {
         return <li key={t.id}>
           <form className="add" onSubmit={(e) => {
@@ -525,9 +526,9 @@ function TasksPage({ notify }: Common) {
           </form>
         </li>;
       }
-      return <li key={t.id} className={complete ? 'done' : ''}>
+      return <li key={t.id} className={complete ? 'done' : failed ? 'failed' : ''}>
         <button className="tick" role="checkbox" aria-checked={complete} aria-label={t.title} onClick={() => change(async () => ok(await supabase.from('tasks').update({ status: complete ? 'queued' : 'completed' }).eq('id', t.id).select()))}>{complete && <Check />}</button>
-        <span className="main">{t.title}</span>
+        <span className="main">{t.title}{failed && <small>Could not finish</small>}</span>
         <button className="icon" aria-label={`Edit ${t.title}`} onClick={() => { setEditId(t.id); setDraft(t.title); }}><Pencil /></button>
         <button className="icon" aria-label={`Delete ${t.title}`} onClick={() => change(async () => ok(await supabase.from('tasks').delete().eq('id', t.id).select()))}><Trash2 /></button>
       </li>;

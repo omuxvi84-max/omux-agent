@@ -216,7 +216,10 @@ async function db(ctx: Ctx, path: string, method = 'GET', body?: unknown): Promi
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
+  let data: any = null;
+  if (text) {
+    try { data = JSON.parse(text); } catch { data = { message: text.slice(0, 200) }; }
+  }
   if (!res.ok) throw new HttpError(res.status === 409 ? 409 : 500, data?.message ?? 'Database request failed');
   return data;
 }
@@ -783,13 +786,17 @@ async function chat(req: Request, ctx: Ctx): Promise<Response> {
   } else {
     const agentId = isUuid(body.agentId) && (await db(ctx, `agents?id=eq.${body.agentId}&select=id`)).length ? body.agentId : null;
     conversation = (await db(ctx, 'conversations', 'POST', {
-      user_id: ctx.userId, title: (content || attachments[0].name).replace(/\s+/g, ' ').slice(0, 60),
+      user_id: ctx.userId, title: (content || attachments[0]?.name || 'New chat').replace(/\s+/g, ' ').slice(0, 60),
       agent_id: agentId, model_key: body.think ? 'reasoner' : 'core',
     }))[0];
   }
+  if (!conversation?.id) throw new HttpError(500, 'Could not start this chat. Please try again.');
 
   // Newest N by sequence, then flipped back into reading order.
-  const recent = async () => ((await db(ctx, `messages?conversation_id=eq.${conversation.id}&role=in.(user,assistant)&select=id,role,content,attachments,status&order=seq.desc&limit=${HISTORY}`)) as Json[]).reverse();
+  const recent = async () => {
+    const rows = await db(ctx, `messages?conversation_id=eq.${conversation.id}&role=in.(user,assistant)&select=id,role,content,attachments,status&order=seq.desc&limit=${HISTORY}`);
+    return (Array.isArray(rows) ? rows : []).reverse();
+  };
   let history = await recent();
   let userMessage: Json;
   if (regenerate) {
@@ -801,12 +808,14 @@ async function chat(req: Request, ctx: Ctx): Promise<Response> {
       ...(isUuid(body.messageId) ? { id: body.messageId } : {}),
       conversation_id: conversation.id, user_id: ctx.userId, role: 'user', content, attachments,
     }))[0];
+    if (!userMessage?.id) throw new HttpError(500, 'Your message could not be saved. Please try again.');
     history.push({ ...userMessage });
   }
   history = history.filter((m) => m.role === 'user' || m.content?.trim());
   const answer: Json = (await db(ctx, 'messages', 'POST', {
     conversation_id: conversation.id, user_id: ctx.userId, role: 'assistant', content: '', status: 'streaming',
   }))[0];
+  if (!answer?.id) throw new HttpError(500, 'Could not start this chat. Please try again.');
 
   const abort = new AbortController();
   const encoder = new TextEncoder();
@@ -925,7 +934,7 @@ async function live(req: Request, ctx: Ctx): Promise<Response> {
   system += body.language === 'ny' ? '\nSpeak Chichewa (Chinyanja) unless the user asks for another language.' : '\nSpeak English unless the user speaks another language.';
   if (isUuid(body.conversationId) && !body.handle) {
     const recent = await db(ctx, `messages?conversation_id=eq.${body.conversationId}&select=role,content&order=seq.desc&limit=10`);
-    if (recent.length) system += `\nThe conversation so far:\n${recent.reverse().map((m: Json) => `${m.role === 'user' ? 'User' : 'Muxi'}: ${clip(m.content, 600)}`).join('\n')}`;
+    if (Array.isArray(recent) && recent.length) system += `\nThe conversation so far:\n${recent.reverse().map((m: Json) => `${m.role === 'user' ? 'User' : 'Muxi'}: ${clip(m.content, 600)}`).join('\n')}`;
   }
   const wanted = [env('GEMINI_LIVE_MODEL'), ...LIVE_MODELS].filter(Boolean);
   const voice = ['Aoede', 'Kore', 'Puck', 'Charon'].includes(prefs.voice) ? prefs.voice : 'Aoede';
