@@ -68,6 +68,7 @@ export default function Composer({ name, busy, think, search, setThink, setSearc
           {uploading > 0 && <span className="file"><LoaderCircle className="spin" /> Uploading</span>}
         </div>
       )}
+      {text.length > 28000 && <p className="count">{text.length.toLocaleString()} / 32,000</p>}
       <textarea ref={area} rows={1} value={text} maxLength={32000} aria-label={`Message ${name}`} placeholder={`Message ${name}`}
         onChange={(e) => setText(e.target.value)}
         onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void add([...e.clipboardData.files]); } }}

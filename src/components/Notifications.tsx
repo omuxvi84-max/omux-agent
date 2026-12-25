@@ -6,7 +6,7 @@ import type { Notification } from '../lib/types';
 
 const ICON: Record<string, string> = { welcome: '👋', approval: '🔐', system: '🔔', chat: '💬', account: '👤' };
 
-export default function Notifications({ onClose, notify }: { onClose: () => void; notify: (t: string) => void }) {
+export default function Notifications({ onClose, notify, onSelect }: { onClose: () => void; notify: (t: string) => void; onSelect?: () => void }) {
   const [rows, setRows] = useState<Notification[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -68,7 +68,7 @@ export default function Notifications({ onClose, notify }: { onClose: () => void
         <ul className="notif-list">
           {rows.map((n) => (
             <li key={n.id} className={n.read_at ? 'read' : 'unread'}>
-              <button className="notif-main" onClick={() => void readOne(n)}>
+              <button className="notif-main" onClick={() => { void readOne(n); onSelect?.(); }}>
                 <span className="notif-icon" aria-hidden="true">{ICON[n.type] ?? '🔔'}</span>
                 <span className="notif-text">
                   <strong>{n.title}</strong>

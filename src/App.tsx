@@ -17,6 +17,18 @@ import type { Agent, Approval, Conversation, Message, Prefs } from './lib/types'
 import { useChat } from './lib/useChat';
 import { useTable } from './lib/useTable';
 
+const STARTERS = ['What can you help me with?', 'Help me plan my day', 'Explain something simply'];
+
+function ago(iso: string) {
+  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  if (!Number.isFinite(s)) return '';
+  if (s < 60) return 'now';
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  if (s < 86400 * 7) return `${Math.floor(s / 86400)}d`;
+  return new Date(iso).toLocaleDateString();
+}
+
 export default function App() {
   const [toast, setToast] = useState('');
   const toastTimer = useRef(0);
@@ -64,6 +76,15 @@ export default function App() {
 
   const [drawer, setDrawer] = useState(false);
   const [settings, setSettings] = useState<SettingsPage | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('google') !== 'connected') return;
+    notify('Google is connected.');
+    setSettings('integrations');
+    params.delete('google');
+    const q = params.toString();
+    history.replaceState(null, '', `${location.pathname}${q ? `?${q}` : ''}${location.hash}`);
+  }, [notify]);
   const [notifs, setNotifs] = useState(false);
   const [voice, setVoice] = useState(false);
   const [think, setThink] = useState(false);
@@ -176,7 +197,7 @@ export default function App() {
         <ul className="chats">
           {shown.map((c) => (
             <li key={c.id} className={c.id === chat.conversationId ? 'on' : ''}>
-              <button className="main" aria-current={c.id === chat.conversationId} onClick={() => open(c.id)}>{c.pinned && <Pin />}<span>{c.title}</span></button>
+              <button className="main" aria-current={c.id === chat.conversationId} onClick={() => open(c.id)}>{c.pinned && <Pin />}<span>{c.title}</span><small className="when">{ago(c.last_message_at)}</small></button>
               <button className="icon" aria-label={`Options for ${c.title}`} aria-expanded={menu === c.id} onClick={() => setMenu(menu === c.id ? null : c.id)}><MoreHorizontal /></button>
               {menu === c.id && <div className="menu">
                 <button onClick={() => void rename(c)}><Pencil /> Rename</button>
@@ -193,7 +214,10 @@ export default function App() {
       <main>
         <header>
           <button className="icon burger" aria-label="Open menu" onClick={() => setDrawer(true)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M8 6h12M4 12h12M4 18h8" /></svg></button>
-          <h1>{current?.title ?? 'New chat'}</h1>
+          <h1>
+            <span>{current?.title ?? 'New chat'}</span>
+            {agent && !agent.is_default && <small>{agent.name}</small>}
+          </h1>
           <button className="icon" aria-label="New chat" onClick={() => open(null)}><MessageCirclePlus /></button>
           <button className="icon bell" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} onClick={() => setNotifs(true)}>
             <Bell />{unread > 0 && <span className="badge-count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
@@ -205,7 +229,18 @@ export default function App() {
           pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
           setAway(!pinned.current);
         }}>
-          {empty ? <div className="hello" key={chat.viewKey}><Logo size={46} /><h2>How can I help you today?</h2></div> : (
+          {empty ? <div className="hello" key={chat.viewKey}>
+            <Logo size={46} />
+            <h2>How can I help you today?</h2>
+            <div className="starters">
+              {STARTERS.map((text) => (
+                <button key={text} type="button" className="starter" onClick={() => {
+                  hush(); pinned.current = true;
+                  void chat.send(text, [], { think, search, agentId: fallback?.id ?? null, model: prefs.model ?? null });
+                }}>{text}</button>
+              ))}
+            </div>
+          </div> : (
             <div className="thread">
               {chat.hasOlder && <button className="text" onClick={() => { pinned.current = false; chat.loadOlder(); }}>Show earlier messages</button>}
               {chat.loading && <p className="working">Loading</p>}
@@ -231,7 +266,7 @@ export default function App() {
 
       {settings && <Settings page={settings} onPage={setSettings} onClose={() => setSettings(null)} {...{ notify, prefs, setPrefs, email }} agents={agents.rows} active={fallback} reloadAgents={agents.reload}
         onUse={(a) => { setPrefs({ activeAgentId: a.id }); setSettings(null); open(null); }} />}
-      {notifs && <Notifications onClose={() => setNotifs(false)} notify={notify} />}
+      {notifs && <Notifications onClose={() => setNotifs(false)} notify={notify} onSelect={() => setNotifs(false)} />}
       {voice && <Voice language={prefs.voiceLanguage ?? 'en'} setLanguage={(voiceLanguage) => setPrefs({ voiceLanguage })} conversationId={chat.conversationId} agentId={agent?.id ?? null}
         onTurn={(user, muxi) => chat.addSpoken(user, muxi, agent?.id ?? null)} onClose={() => setVoice(false)} />}
       <div className="toast" role="status" popover="manual" ref={toastBox}>{toast && <p>{toast}</p>}</div>
