@@ -29,9 +29,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
 
   useEffect(() => {
-    void supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    void supabase.auth.getSession().then(({ data }) => setSession(data.session)).catch(() => setSession(null));
     const { data } = supabase.auth.onAuthStateChange((event, next) => {
-      setSession(next);
+      setSession(next ?? null);
       if (event === 'PASSWORD_RECOVERY') setMode('reset');
       if (event === 'SIGNED_OUT') setMode('signin');
     });
@@ -50,7 +50,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const strength = useMemo(() => passwordStrength(password), [password]);
 
   if (session === undefined) return <div className="auth"><Logo size={52} /></div>;
-  if (session && mode !== 'reset') return <div key={session.user.id} className="contents">{children}</div>;
+  if (session && mode !== 'reset') return <div key={session.user?.id ?? 'in'} className="contents">{children}</div>;
 
   const go = (next: Mode) => { setMode(next); setNote(null); setPassword(''); setConfirm(''); setShow(false); };
 

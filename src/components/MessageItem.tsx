@@ -122,7 +122,11 @@ function MessageItem({ message: m, last, status, reading, onRetry, onSpeak }: Pr
       {m.metadata.sources.length > 0 && (
         <details className="sources">
           <summary>{m.metadata.sources.length === 1 ? "1 source" : `${m.metadata.sources.length} sources`}</summary>
-          <ol>{m.metadata.sources.map((s, i) => <li key={i}><a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a> <span>{new URL(s.url).hostname.replace(/^www\./, '')}</span></li>)}</ol>
+          <ol>{m.metadata.sources.map((s, i) => {
+            let host = '';
+            try { host = new URL(s.url).hostname.replace(/^www\./, ''); } catch { /* not a URL */ }
+            return <li key={i}><a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a> {host && <span>{host}</span>}</li>;
+          })}</ol>
         </details>
       )}
       {!streaming && (

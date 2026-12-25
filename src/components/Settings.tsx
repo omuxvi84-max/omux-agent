@@ -105,9 +105,14 @@ function Hub({ onPage, email, onClose }: Common & { onPage: (p: SettingsPage) =>
 
 /* ---------- Profile ---------- */
 
-const TIMEZONES: string[] = typeof Intl !== 'undefined' && 'supportedValuesOf' in Intl
-  ? (Intl as typeof Intl & { supportedValuesOf: (k: 'timeZone') => string[] }).supportedValuesOf('timeZone')
-  : ['Africa/Blantyre', 'Africa/Johannesburg', 'UTC', 'Europe/London', 'America/New_York'];
+const TIMEZONES: string[] = (() => {
+  try {
+    if (typeof Intl !== 'undefined' && 'supportedValuesOf' in Intl) {
+      return (Intl as typeof Intl & { supportedValuesOf: (k: 'timeZone') => string[] }).supportedValuesOf('timeZone');
+    }
+  } catch { /* older engines list a different set of keys */ }
+  return ['Africa/Blantyre', 'Africa/Johannesburg', 'UTC', 'Europe/London', 'America/New_York'];
+})();
 
 function ProfilePage({ notify }: Common) {
   const [profile, setProfile] = useState<Profile | null>(null);

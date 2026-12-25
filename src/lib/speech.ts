@@ -28,7 +28,10 @@ export function pieces(text: string): string[] {
     if (now && now.length + part.length > (out.length ? REST : FIRST)) { out.push(now.trim()); now = ''; }
     now += part;
   };
-  for (const { segment } of new Intl.Segmenter('en', { granularity: 'sentence' }).segment(text)) {
+  const chunks = typeof Intl !== 'undefined' && 'Segmenter' in Intl
+    ? [...new Intl.Segmenter('en', { granularity: 'sentence' }).segment(text)].map((s) => s.segment)
+    : text.split(/(?<=[.!?…])\s+/);
+  for (const segment of chunks) {
     let rest = segment;
     while (rest.length > LONGEST) {
       const window = rest.slice(0, LONGEST);

@@ -18,7 +18,8 @@ export default function Composer({ name, busy, think, search, setThink, setSearc
   const ready = (text.trim() || files.length) && !uploading;
 
   useEffect(() => {
-    const el = area.current!;
+    const el = area.current;
+    if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
   }, [text]);
