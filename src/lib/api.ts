@@ -80,21 +80,23 @@ export async function streamChat(request: ChatRequest, onEvent: (e: ChatEvent) =
   const decoder = new TextDecoder();
   let buffer = '';
   let finished = false;
+  const take = (line: string) => {
+    if (!line.startsWith('data:')) return;
+    let event: ChatEvent;
+    try { event = JSON.parse(line.slice(5)) as ChatEvent; } catch { return; }
+    if (!event || typeof event !== 'object' || typeof event.type !== 'string') return;
+    finished ||= event.type === 'done' || event.type === 'error';
+    onEvent(event);
+  };
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split('\n');
     buffer = lines.pop() ?? '';
-    for (const line of lines) {
-      if (!line.startsWith('data:')) continue;
-      let event: ChatEvent;
-      try { event = JSON.parse(line.slice(5)) as ChatEvent; } catch { continue; }
-      if (!event || typeof event !== 'object' || typeof event.type !== 'string') continue;
-      finished ||= event.type === 'done' || event.type === 'error';
-      onEvent(event);
-    }
+    for (const line of lines) take(line);
   }
+  take(buffer + decoder.decode());
   if (!finished) throw new Error('The connection dropped before Muxi finished.');
 }
 
@@ -185,14 +187,20 @@ export async function savePrefs(patch: Prefs) {
   // Merge with what is stored so settings changed on another device survive.
   const { data, error } = await supabase.from('preferences').select('tools').eq('user_id', id).maybeSingle();
   if (error) throw new Error(error.message);
-  ok(await supabase.from('preferences').upsert({ user_id: id, tools: { ...data?.tools, ...patch } }).select());
+  const stored = data?.tools && typeof data.tools === 'object' && !Array.isArray(data.tools) ? data.tools : {};
+  ok(await supabase.from('preferences').upsert({ user_id: id, tools: { ...stored, ...patch } }).select());
 }
 
 /** Stores one spoken exchange. Returns the conversation it went into. */
 export async function saveSpoken(conversationId: string | null, agentId: string | null, user: string, muxi: string): Promise<string> {
   const id = await userId();
-  const conversation = conversationId ?? ok(await supabase.from('conversations')
-    .insert({ user_id: id, title: (user || 'Voice chat').slice(0, 60), agent_id: agentId }).select('id').single()).id as string;
+  let conversation = conversationId;
+  if (!conversation) {
+    const row = ok(await supabase.from('conversations')
+      .insert({ user_id: id, title: (user || 'Voice chat').slice(0, 60), agent_id: agentId }).select('id').single());
+    if (!row?.id) throw new Error('The voice chat could not be saved.');
+    conversation = row.id as string;
+  }
   // One at a time, so the database sequence matches the order it was said.
   for (const [role, content] of [['user', user], ['assistant', muxi]]) {
     if (content) ok(await supabase.from('messages').insert({ conversation_id: conversation, user_id: id, role, content, status: 'complete', metadata: { voice: true } }).select('id'));
@@ -203,9 +211,10 @@ export async function saveSpoken(conversationId: string | null, agentId: string 
 /* ---------- Notifications ---------- */
 
 export async function listNotifications(limit = 100) {
-  return ok(await supabase.from('notifications')
+  const data = ok(await supabase.from('notifications')
     .select('id,type,title,body,data,read_at,created_at')
     .order('created_at', { ascending: false }).limit(limit));
+  return Array.isArray(data) ? data : [];
 }
 
 export async function markNotificationRead(id: string) {
@@ -229,9 +238,10 @@ export async function clearNotifications() {
 /* ---------- Support ---------- */
 
 export async function listSupportTickets() {
-  return ok(await supabase.from('support_tickets')
+  const data = ok(await supabase.from('support_tickets')
     .select('id,subject,category,message,status,priority,created_at,updated_at')
     .order('created_at', { ascending: false }).limit(100));
+  return Array.isArray(data) ? data : [];
 }
 
 export async function createSupportTicket(input: { subject: string; category: string; message: string; priority?: string }) {

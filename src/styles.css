@@ -162,6 +162,7 @@ th, td { text-align: left; padding: 8px 14px 8px 0; border-bottom: 1px solid var
 .list small { display: block; color: var(--soft); font-size: 14px; }
 .list .icon { color: var(--soft); }
 .list .done .main { color: var(--soft); text-decoration: line-through; }
+.list .failed small { color: #ff9aa8; }
 .tick { width: 26px; height: 26px; margin: 9px 14px 9px 0; border: 2px solid var(--soft); border-radius: 8px; display: grid; place-items: center; position: relative; }
 .tick::after { content: ''; position: absolute; inset: -11px; }
 .tick[aria-checked=true] { background: var(--send); border-color: var(--send); }

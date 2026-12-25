@@ -82,7 +82,7 @@ export default function Composer({ name, busy, think, search, offline, setThink,
         <button type="button" className="pill" aria-pressed={search} onClick={() => setSearch(!search)}><Globe /> Search</button>
         <span className="grow" />
         <button type="button" className="icon" aria-label="Attach files" onClick={() => picker.current?.click()}><Plus /></button>
-        <input ref={picker} type="file" hidden multiple accept={FILE_ACCEPT} onChange={(e) => { const picked = [...e.target.files!]; e.target.value = ''; void add(picked); }} />
+        <input ref={picker} type="file" hidden multiple accept={FILE_ACCEPT} onChange={(e) => { const picked = [...(e.target.files ?? [])]; e.target.value = ''; void add(picked); }} />
         {/* Separate keys: reusing one element would turn Stop into Send in the middle of a tap and send again. */}
         {busy ? <button key="stop" type="button" className="send" aria-label="Stop" onClick={onStop}><Square fill="currentColor" size={14} /></button>
           : ready || uploading ? <button key="send" className="send" aria-label="Send" disabled={!ready || offline}><ArrowUp /></button>

@@ -34,7 +34,8 @@ export function useChat(notify: (text: string) => void) {
     const live = partial.current.get(m.id);
     if (live !== undefined) return { ...m, content: live };
     // The server died mid-answer; do not show a spinner forever.
-    if (Date.now() - Date.parse(m.created_at) > STALE_MS) return { ...m, status: 'error', error: 'This answer was interrupted.' };
+    const at = Date.parse(m.created_at);
+    if (!Number.isFinite(at) || Date.now() - at > STALE_MS) return { ...m, status: 'error', error: 'This answer was interrupted.' };
     return m;
   }, []);
 
@@ -45,8 +46,9 @@ export function useChat(notify: (text: string) => void) {
     if (viewRef.current.key !== key) return;
     setLoading(false);
     if (error) return notify('This chat could not be loaded. Check your connection.');
-    const rows = data.reverse().map(tidy);
-    setHasOlder(data.length === PAGE);
+    const page = Array.isArray(data) ? data : [];
+    const rows = [...page].reverse().map(tidy);
+    setHasOlder(page.length === PAGE);
     setMessages((now) => (before ? [...rows, ...now] : rows));
   }, [notify, tidy]);
 

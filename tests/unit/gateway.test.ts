@@ -79,6 +79,20 @@ describe('chat', () => {
     expect(messages).toHaveLength(0);
   });
 
+  it('returns a clean error when a chat cannot be created', async () => {
+    const real = globalThis.fetch as typeof fetch;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const url = new URL(input);
+      if (url.pathname.replace('/rest/v1/', '') === 'conversations' && (init?.method ?? 'GET') === 'POST') {
+        return new Response('[]', { status: 201, headers: { 'Content-Type': 'application/json' } });
+      }
+      return real(input, init);
+    });
+    const res = await call('chat', { content: 'hi' });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Could not start this chat. Please try again.' });
+  });
+
   it('streams, persists both sides and logs usage', async () => {
     const out = await events(await call('chat', { content: 'hi' }));
     expect(out.map((e) => e.type)).toEqual(['ready', 'delta', 'done']);
