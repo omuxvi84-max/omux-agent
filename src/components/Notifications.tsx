@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, BellOff, CheckCheck, Trash2, X } from 'lucide-react';
 import { clearNotifications, deleteNotification, listNotifications, markAllNotificationsRead, markNotificationRead } from '../lib/api';
+import { uid } from '../lib/id';
 import { supabase } from '../lib/supabase';
 import type { Notification } from '../lib/types';
 
@@ -18,7 +19,7 @@ export default function Notifications({ onClose, notify, onSelect }: { onClose: 
 
   useEffect(() => {
     void load();
-    const channel = supabase.channel(`notifications-${crypto.randomUUID()}`)
+    const channel = supabase.channel(`notifications-${uid()}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => { void load(); })
       .subscribe();
     return () => { void supabase.removeChannel(channel); };

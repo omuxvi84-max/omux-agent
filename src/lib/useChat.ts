@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { normalise, saveSpoken, streamChat, type ChatRequest } from './api';
+import { uid } from './id';
 import { supabase } from './supabase';
 import type { Attachment, Message } from './types';
 
@@ -8,7 +9,7 @@ const STALE_MS = 5 * 60_000;
 const COLUMNS = 'id,role,content,status,error,attachments,metadata,seq,created_at';
 
 type View = { key: string; conversationId: string | null };
-const blank = (): View => ({ key: crypto.randomUUID(), conversationId: null });
+const blank = (): View => ({ key: uid(), conversationId: null });
 
 export function useChat(notify: (text: string) => void) {
   const [view, setViewState] = useState<View>(blank);
@@ -64,7 +65,7 @@ export function useChat(notify: (text: string) => void) {
   useEffect(() => {
     const id = view.conversationId;
     if (!id) return;
-    const channel = supabase.channel(`chat-${id}-${crypto.randomUUID()}`)
+    const channel = supabase.channel(`chat-${id}-${uid()}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: `conversation_id=eq.${id}` }, (change) => {
         if (aborts.current.has(id)) return; // our own stream is already updating the screen
         if (change.eventType === 'DELETE') return setMessages((now) => now.filter((m) => m.id !== change.old.id));
@@ -141,12 +142,12 @@ export function useChat(notify: (text: string) => void) {
 
   const send = useCallback((content: string, attachments: Attachment[], options: { think: boolean; search: boolean; agentId: string | null; model?: { provider: string; id: string } | null }) => {
     const base = { error: null, seq: Number.MAX_SAFE_INTEGER, created_at: new Date().toISOString(), metadata: { sources: [], tools: [] } };
-    const messageId = crypto.randomUUID();
+    const messageId = uid();
     return run(
       { content, attachments, messageId, conversationId: viewRef.current.conversationId ?? undefined, ...options },
       [
         { ...base, id: messageId, role: 'user', content, attachments, status: 'complete' },
-        { ...base, id: crypto.randomUUID(), role: 'assistant', content: '', attachments: [], status: 'streaming' },
+        { ...base, id: uid(), role: 'assistant', content: '', attachments: [], status: 'streaming' },
       ],
     );
   }, [run]);
@@ -156,7 +157,7 @@ export function useChat(notify: (text: string) => void) {
     if (!id) return;
     setMessages((now) => { const kept = [...now]; while (kept.at(-1)?.role === 'assistant') kept.pop(); return kept; });
     const done = await run({ conversationId: id, regenerate: true, ...options }, [{
-      id: crypto.randomUUID(), role: 'assistant', content: '', attachments: [], status: 'streaming', error: null,
+      id: uid(), role: 'assistant', content: '', attachments: [], status: 'streaming', error: null,
       seq: Number.MAX_SAFE_INTEGER, created_at: new Date().toISOString(), metadata: { sources: [], tools: [] },
     }]);
     if (!done && viewRef.current.conversationId === id) void load(id, viewRef.current.key);

@@ -39,7 +39,8 @@ export default function Orb({ state, energy }: { state: LiveState; energy: () =>
   const live = useRef({ state, energy });
   live.current = { state, energy };
   useEffect(() => {
-    const el = canvas.current!;
+    const el = canvas.current;
+    if (!el) return;
     const gl = el.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false });
     if (!gl) return;
     const program = gl.createProgram()!;

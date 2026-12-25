@@ -32,14 +32,11 @@ function ago(iso: string) {
 export default function App() {
   const [toast, setToast] = useState('');
   const toastTimer = useRef(0);
-  const toastBox = useRef<HTMLDivElement>(null);
   const notify = useCallback((text: string) => {
     setToast(text);
     clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(''), 5000);
   }, []);
-
-  useEffect(() => { const box = toastBox.current!; box.hidePopover(); if (toast) box.showPopover(); }, [toast]);
 
   const chat = useChat(notify);
   const conversations = useTable<Conversation>('conversations', () => supabase.from('conversations').select('id,title,pinned,agent_id,last_message_at').order('pinned', { ascending: false }).order('last_message_at', { ascending: false }).limit(200));
@@ -49,7 +46,11 @@ export default function App() {
   const notifications = useTable<{ id: string; read_at: string | null }>('notifications', () => supabase.from('notifications').select('id,read_at').order('created_at', { ascending: false }).limit(200));
 
   const [local, setLocal] = useState<Prefs>({});
-  const prefs = useMemo<Prefs>(() => ({ ...stored.rows[0]?.tools, ...local }), [stored.rows, local]);
+  const prefs = useMemo<Prefs>(() => {
+    const tools = Array.isArray(stored.rows) ? stored.rows[0]?.tools : undefined;
+    const base = tools && typeof tools === 'object' && !Array.isArray(tools) ? tools : {};
+    return { ...base, ...local };
+  }, [stored.rows, local]);
   const setPrefs = useCallback((patch: Prefs) => {
     setLocal((now) => ({ ...now, ...patch }));
     savePrefs(patch).catch(() => notify('That setting could not be saved.'));
@@ -111,11 +112,15 @@ export default function App() {
   }, []);
   const [deciding, setDeciding] = useState('');
 
-  const current = conversations.rows.find((c) => c.id === chat.conversationId);
-  const fallback = agents.rows.find((a) => a.id === prefs.activeAgentId) ?? agents.rows.find((a) => a.is_default);
-  const agent = chat.conversationId ? agents.rows.find((a) => a.id === current?.agent_id) : fallback;
+  const chats = Array.isArray(conversations.rows) ? conversations.rows : [];
+  const agentRows = Array.isArray(agents.rows) ? agents.rows : [];
+  const noticeRows = Array.isArray(notifications.rows) ? notifications.rows : [];
+  const pending = Array.isArray(approvals.rows) ? approvals.rows : [];
+  const current = chats.find((c) => c.id === chat.conversationId);
+  const fallback = agentRows.find((a) => a.id === prefs.activeAgentId) ?? agentRows.find((a) => a.is_default);
+  const agent = chat.conversationId ? agentRows.find((a) => a.id === current?.agent_id) : fallback;
   const name = agent && !agent.is_default ? agent.name : 'Muxi';
-  const unread = prefs.notificationsEnabled === false ? 0 : notifications.rows.filter((n) => !n.read_at).length;
+  const unread = prefs.notificationsEnabled === false ? 0 : noticeRows.filter((n) => !n.read_at).length;
 
   const reader = useRef<AbortController | null>(null);
   const hush = useCallback(() => { reader.current?.abort(); reader.current = null; setReading(null); }, []);
@@ -153,9 +158,9 @@ export default function App() {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const [away, setAway] = useState(false);
-  const toEnd = () => { const el = scroller.current!; el.scrollTop = el.scrollHeight; };
+  const toEnd = () => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; };
   useEffect(() => { pinned.current = true; setAway(false); }, [chat.conversationId]);
-  useEffect(() => { if (pinned.current) toEnd(); }, [chat.messages, approvals.rows]);
+  useEffect(() => { if (pinned.current) toEnd(); }, [chat.messages, pending]);
 
   const rename = async (c: Conversation) => {
     const title = prompt('Name this chat', c.title)?.trim();
@@ -177,7 +182,7 @@ export default function App() {
     setDeciding('');
   };
 
-  const shown = conversations.rows.filter((c) => c.title.toLowerCase().includes(filter.trim().toLowerCase()) || hits.has(c.id));
+  const shown = chats.filter((c) => (c.title || '').toLowerCase().includes(filter.trim().toLowerCase()) || hits.has(c.id));
   const empty = !chat.messages.length && !chat.loading;
 
   // Splash until the session and profile are known; onboarding for new accounts.
@@ -248,7 +253,7 @@ export default function App() {
                 const last = i === chat.messages.length - 1;
                 return <MessageItem key={m.id} message={m} last={last && !chat.busy} status={last ? chat.status : ''} reading={reading?.id === m.id ? reading.phase : null} onRetry={() => void chat.retry({ think, search, model: prefs.model ?? null })} onSpeak={speak} />;
               })}
-              {!chat.busy && approvals.rows.map((a) => (
+              {!chat.busy && pending.map((a) => (
                 <section className="approval" key={a.id} aria-label="Permission request">
                   <h3>Remember this?</h3><p>{a.summary}</p>
                   <div className="row"><button className="primary" disabled={deciding === a.id} onClick={() => void decide(a, true)}>Remember</button><button className="text" disabled={deciding === a.id} onClick={() => void decide(a, false)}>Don't save</button></div>
@@ -264,12 +269,12 @@ export default function App() {
           onSend={(text, files) => { hush(); pinned.current = true; return chat.send(text, files, { think, search, agentId: fallback?.id ?? null, model: prefs.model ?? null }); }} />
       </main>
 
-      {settings && <Settings page={settings} onPage={setSettings} onClose={() => setSettings(null)} {...{ notify, prefs, setPrefs, email }} agents={agents.rows} active={fallback} reloadAgents={agents.reload}
+      {settings && <Settings page={settings} onPage={setSettings} onClose={() => setSettings(null)} {...{ notify, prefs, setPrefs, email }} agents={agentRows} active={fallback} reloadAgents={agents.reload}
         onUse={(a) => { setPrefs({ activeAgentId: a.id }); setSettings(null); open(null); }} />}
       {notifs && <Notifications onClose={() => setNotifs(false)} notify={notify} onSelect={() => setNotifs(false)} />}
       {voice && <Voice language={prefs.voiceLanguage ?? 'en'} setLanguage={(voiceLanguage) => setPrefs({ voiceLanguage })} conversationId={chat.conversationId} agentId={agent?.id ?? null}
         onTurn={(user, muxi) => chat.addSpoken(user, muxi, agent?.id ?? null)} onClose={() => setVoice(false)} />}
-      <div className="toast" role="status" popover="manual" ref={toastBox}>{toast && <p>{toast}</p>}</div>
+      {toast ? <div className="toast" role="status"><p>{toast}</p></div> : null}
     </div>
   );
 }

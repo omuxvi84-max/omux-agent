@@ -17,7 +17,7 @@ export default function Voice({ language, setLanguage, conversationId, agentId, 
   const session = useRef<LiveSession | null>(null);
   const energy = useCallback(() => session.current?.energy ?? 0, []);
   const words = useRef<HTMLDivElement>(null);
-  useEffect(() => { const el = words.current!; el.scrollTop = el.scrollHeight; }, [caption]);
+  useEffect(() => { const el = words.current; if (el) el.scrollTop = el.scrollHeight; }, [caption]);
   const turn = useRef(onTurn);
   turn.current = onTurn;
 

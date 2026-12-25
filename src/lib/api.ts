@@ -1,4 +1,5 @@
 import { GATEWAY_URL, SUPABASE_ANON_KEY } from './config';
+import { uid } from './id';
 import { supabase } from './supabase';
 import type { Attachment, Message, ModelProvider, Prefs, Profile, StoredFile } from './types';
 
@@ -148,7 +149,7 @@ export async function upload(file: File): Promise<Attachment> {
   if (!file.size) throw new Error(`${file.name} is empty.`);
   if (file.size > MAX_FILE_BYTES) throw new Error(`${file.name} is larger than 12 MB.`);
   const owner = await userId();
-  const path = `${owner}/${crypto.randomUUID()}.${extension.replace(/[^a-z0-9]/g, '') || 'bin'}`;
+  const path = `${owner}/${uid()}.${extension.replace(/[^a-z0-9]/g, '') || 'bin'}`;
   ok(await supabase.storage.from(BUCKET).upload(path, file, { contentType: type }));
   const { data, error } = await supabase.from('stored_files')
     .insert({ owner_id: owner, object_path: path, original_filename: file.name.slice(-255), content_type: type, file_size: file.size }).select('id').single();
