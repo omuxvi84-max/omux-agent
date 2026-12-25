@@ -5,11 +5,12 @@
 //   GET    /muxi/diagnostics  which providers and models answer (signed in)
 //   POST   /muxi/chat         agent turn, streamed as Server-Sent Events
 //   POST   /muxi/live         single-use Gemini Live token
+//   GET    /muxi/export       machine-readable copy of the caller's data
 //   DELETE /muxi/account      permanently delete the caller's account
 
 type Json = Record<string, any>;
 type Provider = 'groq' | 'gemini' | 'nvidia' | 'openrouter';
-type Ctx = { token: string; userId: string };
+type Ctx = { token: string; userId: string; email: string };
 type Source = { title: string; url: string };
 type ToolNote = { name: string; status: 'done' | 'failed' | 'awaiting_approval'; summary: string };
 
@@ -18,11 +19,36 @@ const env = (name: string): string => {
   return ((g.Deno ? g.Deno.env.get(name) : g.process?.env?.[name]) ?? '').trim();
 };
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-};
+// Native Capacitor WebViews and local dev servers need these exact origins.
+// Every deployed web origin must be listed in APP_ORIGIN (comma-separated).
+const NATIVE_ORIGINS = [
+  'https://localhost', 'capacitor://localhost', 'http://localhost',
+  'http://localhost:5173', 'http://localhost:4173', 'http://127.0.0.1:5173', 'http://127.0.0.1:4173',
+];
+const originOf = (req: Request) => (req.headers.get('origin') ?? '').trim().replace(/\/$/, '');
+function allowedOrigins(): Set<string> {
+  const configured = env('APP_ORIGIN').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean);
+  return new Set([...configured, ...NATIVE_ORIGINS]);
+}
+function originAllowed(req: Request): boolean {
+  const origin = originOf(req);
+  return !origin || allowedOrigins().has(origin);
+}
+function corsHeaders(req: Request): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+    'Access-Control-Max-Age': '600',
+    'Access-Control-Expose-Headers': 'Content-Disposition',
+    'Vary': 'Origin',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'X-Frame-Options': 'DENY',
+  };
+  const origin = originOf(req);
+  if (origin && allowedOrigins().has(origin)) headers['Access-Control-Allow-Origin'] = origin;
+  return headers;
+}
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 const BUCKET = 'omux-user-files';
 const HISTORY = 40;
@@ -99,9 +125,25 @@ const SEARCH_TOOL = {
 class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
-const reply = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+const reply = (req: Request, body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders(req), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
+
+// Logs must never contain tokens, email addresses or message contents.
+export function redact(value: unknown): string {
+  return String(value ?? '')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]')
+    .replace(/\b(?:Bearer\s+)?[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, '[jwt]')
+    .replace(/\b(?:sk|gsk|nvapi|AIza)[-_A-Za-z0-9]{12,}\b/g, '[key]')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[id]')
+    .slice(0, 300);
+}
+function log(level: 'info' | 'warn' | 'error', event: string, detail = '') {
+  const line = JSON.stringify({ level, event, detail: detail ? redact(detail) : undefined, at: new Date().toISOString() });
+  if (level === 'error') console.error(line);
+  else if (level === 'warn') console.warn(line);
+  else console.log(line);
+}
 const isUuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
 const clip = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
 
@@ -116,7 +158,7 @@ async function authenticate(req: Request): Promise<Ctx> {
   if (!res.ok) throw new HttpError(401, 'Your session has expired. Please sign in again.');
   const user = await res.json();
   if (!user?.id) throw new HttpError(401, 'Please sign in');
-  return { token, userId: user.id };
+  return { token, userId: user.id, email: typeof user.email === 'string' ? user.email : '' };
 }
 
 async function db(ctx: Ctx, path: string, method = 'GET', body?: unknown): Promise<any> {
@@ -272,11 +314,11 @@ async function generate(messages: Json[], tools: Json[], think: boolean, only: P
       } catch (e) {
         if (signal.aborted || emitted) throw e;
         last = errorText(e);
-        console.warn('provider failed', last);
+        log('warn', 'provider_failed', last);
       }
     }
   }
-  console.error('all providers failed', last);
+  log('error', 'all_providers_failed', last);
   throw new Error('Every AI provider is busy or unavailable. Please try again shortly.');
 }
 
@@ -316,13 +358,13 @@ async function generateFromFiles(system: string, history: Json[], think: boolean
     } catch (e) {
       if (signal.aborted || text) throw e;
       last = errorText(e);
-      console.warn('file model failed', last);
+      log('warn', 'file_model_failed', last);
       if (code === 400) break; // the file itself was rejected
     } finally {
       wait.end();
     }
   }
-  console.error('file reading failed', last);
+  log('error', 'file_reading_failed', last);
   if (code === 400) throw new Error('Muxi could not open that file. It may be damaged or password-protected.');
   if (code === 429) throw new Error('The file reader has reached its usage limit. Please try again in a minute.');
   throw new Error(`Muxi could not read that file right now (${code}). Please try again shortly.`);
@@ -569,7 +611,7 @@ async function chat(req: Request, ctx: Ctx): Promise<Response> {
               user_id: ctx.userId, provider: used.provider, model: used.model, latency_ms: Date.now() - started,
               status: abort.signal.aborted ? 'stopped' : 'ok', prompt_tokens: used.usage?.prompt_tokens ?? null,
               completion_tokens: used.usage?.completion_tokens ?? null, total_tokens: used.usage?.total_tokens ?? null,
-            }).catch((e) => console.warn('usage not logged', errorText(e)));
+            }).catch((e) => log('warn', 'usage_not_logged', errorText(e)));
           }
           if (!closed) { closed = true; try { controller.close(); } catch { /* client left */ } }
         }
@@ -580,7 +622,7 @@ async function chat(req: Request, ctx: Ctx): Promise<Response> {
     },
     cancel() { closed = true; abort.abort(); },
   });
-  return new Response(stream, { headers: { ...CORS, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' } });
+  return new Response(stream, { headers: { ...corsHeaders(req), 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' } });
 }
 
 async function live(req: Request, ctx: Ctx): Promise<Response> {
@@ -619,15 +661,15 @@ async function live(req: Request, ctx: Ctx): Promise<Response> {
         newSessionExpireTime: new Date(Date.now() + 2 * 60_000).toISOString(), bidiGenerateContentSetup: setup,
       }),
     });
-    if (res.ok) return reply({ token: (await res.json()).name, model });
+    if (res.ok) return reply(req, { token: (await res.json()).name, model });
     last = `${model} ${res.status}: ${(await res.text()).slice(0, 300)}`;
-    console.warn('live token failed', last);
+    log('warn', 'live_token_failed', last);
   }
-  console.error('live unavailable', last);
+  log('error', 'live_unavailable', last);
   throw new HttpError(502, 'Live voice is unavailable right now');
 }
 
-async function diagnostics(ctx: Ctx): Promise<Response> {
+async function diagnostics(req: Request, ctx: Ctx): Promise<Response> {
   await limit(ctx, 'diagnostics', 6);
   const providers = Object.fromEntries(await Promise.all(ORDER.map(async (p) => {
     const configured = Boolean(env(PROVIDERS[p].key));
@@ -638,16 +680,99 @@ async function diagnostics(ctx: Ctx): Promise<Response> {
     }];
   })));
   const liveIds = await listLiveModels();
-  return reply({ providers, live: { selected: choose(LIVE_MODELS, liveIds)[0], available: liveIds }, search: Boolean(env('EXA_API_KEY')) });
+  return reply(req, { providers, live: { selected: choose(LIVE_MODELS, liveIds)[0], available: liveIds }, search: Boolean(env('EXA_API_KEY')) });
+}
+
+async function audit(ctx: Ctx, action: string, details: Json = {}) {
+  const service = env('SUPABASE_SERVICE_ROLE_KEY');
+  if (!service) return;
+  try {
+    const res = await fetch(`${env('SUPABASE_URL')}/rest/v1/audit_logs`, {
+      method: 'POST',
+      headers: { apikey: service, Authorization: `Bearer ${service}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ action, details }),
+    });
+    if (!res.ok) log('warn', 'audit_write_failed', String(res.status));
+  } catch { /* audit failures must not break user requests */ }
+}
+
+const EXPORT_TABLES = ['profiles', 'preferences', 'conversations', 'messages', 'memories', 'tasks', 'agents', 'approvals', 'stored_files', 'model_usage'] as const;
+
+async function fetchAll(ctx: Ctx, table: string): Promise<Json[]> {
+  const order = table === 'messages' ? 'seq.asc'
+    : table === 'profiles' || table === 'preferences' ? 'user_id.asc'
+      : 'created_at.asc,id.asc';
+  const rows: Json[] = [];
+  let offset = 0;
+  for (let pages = 0; pages < 1000; pages++) {
+    const page = await db(ctx, `${table}?select=*&order=${order}&limit=1000&offset=${offset}`);
+    if (!Array.isArray(page) || !page.length) break;
+    rows.push(...page);
+    offset += page.length;
+  }
+  return rows;
+}
+
+async function exportAccount(req: Request, ctx: Ctx): Promise<Response> {
+  await limit(ctx, 'export', 3);
+  const entries = await Promise.all(EXPORT_TABLES.map(async (table) => [table, await fetchAll(ctx, table)] as const));
+  const data = Object.fromEntries(entries) as Record<string, Json[]>;
+  // Short-lived links so the user can retrieve their own stored files with the export.
+  const files = data.stored_files ?? [];
+  const links = await Promise.all(files.slice(0, 100).map(async (file) => {
+    if (typeof file.object_path !== 'string') return null;
+    try {
+      const res = await fetch(`${env('SUPABASE_URL')}/storage/v1/object/sign/${BUCKET}/${file.object_path.split('/').map(encodeURIComponent).join('/')}`, {
+        method: 'POST',
+        headers: { apikey: env('SUPABASE_ANON_KEY'), Authorization: `Bearer ${ctx.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expiresIn: 600 }),
+      });
+      if (!res.ok) return null;
+      const signed = (await res.json()).signedURL;
+      return typeof signed === 'string' ? `${env('SUPABASE_URL')}/storage/v1${signed}` : null;
+    } catch { return null; }
+  }));
+  files.forEach((file, index) => {
+    file.download_url = links[index];
+    file.download_url_expires_in = links[index] ? 600 : null;
+  });
+  const rowCount = Object.values(data).reduce((n, rows) => n + rows.length, 0);
+  await audit(ctx, 'data.exported', { rows: rowCount, files: files.length });
+  log('info', 'data_exported', `${rowCount} rows`);
+  const payload = {
+    format: 'muxi-export-v1',
+    exported_at: new Date().toISOString(),
+    account: { id: ctx.userId, email: ctx.email },
+    data,
+  };
+  return new Response(JSON.stringify(payload, null, 2), {
+    status: 200,
+    headers: {
+      ...corsHeaders(req), 'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': `attachment; filename="muxi-export-${new Date().toISOString().slice(0, 10)}.json"`,
+      'Cache-Control': 'no-store',
+    },
+  });
 }
 
 async function deleteAccount(req: Request, ctx: Ctx): Promise<Response> {
   const body: Json = await req.json().catch(() => ({}));
   if (body.confirm !== 'DELETE') throw new HttpError(400, 'Confirmation required');
+  await limit(ctx, 'account_delete', 3);
+  // A stolen session alone must not be enough to erase an account.
+  if (typeof body.password !== 'string' || !body.password) throw new HttpError(400, 'Enter your password to confirm');
+  if (!ctx.email) throw new HttpError(400, 'This account cannot be deleted here');
+  const check = await fetch(`${env('SUPABASE_URL')}/auth/v1/token?grant_type=password`, {
+    method: 'POST', headers: { apikey: env('SUPABASE_ANON_KEY'), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: ctx.email, password: body.password }),
+  });
+  const verified = check.ok ? await check.json().catch(() => null) : null;
+  if (verified?.user?.id !== ctx.userId) throw new HttpError(403, 'That password is not correct');
   const service = env('SUPABASE_SERVICE_ROLE_KEY');
   if (!service) throw new HttpError(503, 'Account deletion is not configured');
   const admin = { apikey: service, Authorization: `Bearer ${service}`, 'Content-Type': 'application/json' };
   const base = env('SUPABASE_URL');
+  let filesRemoved = 0;
   // List storage itself, not stored_files, so an upload whose record failed is removed too.
   for (;;) {
     const list = await fetch(`${base}/storage/v1/object/list/${BUCKET}`, { method: 'POST', headers: admin, body: JSON.stringify({ prefix: ctx.userId, limit: 1000 }) });
@@ -656,27 +781,35 @@ async function deleteAccount(req: Request, ctx: Ctx): Promise<Response> {
     if (!names.length) break;
     const removed = await fetch(`${base}/storage/v1/object/${BUCKET}`, { method: 'DELETE', headers: admin, body: JSON.stringify({ prefixes: names }) });
     if (!removed.ok) throw new HttpError(502, 'Could not remove your files. Nothing else was deleted.');
+    filesRemoved += names.length;
   }
   const res = await fetch(`${base}/auth/v1/admin/users/${ctx.userId}`, { method: 'DELETE', headers: admin });
   if (!res.ok) throw new HttpError(502, 'Could not delete your account. Please try again.');
-  return reply({ deleted: true });
+  await audit(ctx, 'account.deleted', { files_removed: filesRemoved });
+  log('info', 'account_deleted', 'completed');
+  return reply(req, { deleted: true });
 }
 
 export async function handler(req: Request): Promise<Response> {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  if (req.method === 'OPTIONS') {
+    if (!originAllowed(req)) return new Response(JSON.stringify({ error: 'Origin not allowed' }), { status: 403, headers: { ...corsHeaders(req), 'Content-Type': 'application/json' } });
+    return new Response(null, { status: 204, headers: corsHeaders(req) });
+  }
+  if (!originAllowed(req)) return new Response(JSON.stringify({ error: 'Origin not allowed' }), { status: 403, headers: { ...corsHeaders(req), 'Content-Type': 'application/json' } });
   const route = `${req.method} ${new URL(req.url).pathname.split('/').filter(Boolean).pop() ?? ''}`;
   try {
-    if (route === 'GET health') return reply({ ok: true, service: 'muxi' });
+    if (route === 'GET health') return reply(req, { ok: true, service: 'muxi' });
     const ctx = await authenticate(req);
-    if (route === 'GET diagnostics') return await diagnostics(ctx);
+    if (route === 'GET diagnostics') return await diagnostics(req, ctx);
+    if (route === 'GET export') return await exportAccount(req, ctx);
     if (route === 'POST chat') return await chat(req, ctx);
     if (route === 'POST live') return await live(req, ctx);
     if (route === 'DELETE account') return await deleteAccount(req, ctx);
-    return reply({ error: 'Not found' }, 404);
+    return reply(req, { error: 'Not found' }, 404);
   } catch (e) {
-    if (e instanceof HttpError) return reply({ error: e.message }, e.status);
-    console.error('unhandled', errorText(e));
-    return reply({ error: 'Muxi hit an unexpected problem. Please try again.' }, 500);
+    if (e instanceof HttpError) return reply(req, { error: e.message }, e.status);
+    log('error', 'unhandled', errorText(e));
+    return reply(req, { error: 'Muxi hit an unexpected problem. Please try again.' }, 500);
   }
 }
 

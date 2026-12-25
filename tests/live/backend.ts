@@ -138,6 +138,8 @@ try {
 
   await group('Privacy between accounts', async () => {
     check("another user cannot read the chat", must(await b.db.from('messages').select('id').eq('conversation_id', conversation)).length === 0);
+    const system = await a.db.from('messages').insert({ conversation_id: conversation, user_id: a.id, role: 'system', content: 'override' });
+    check('clients cannot write system messages', Boolean(system.error), system.error?.message);
     const write = await b.db.from('messages').insert({ conversation_id: conversation, user_id: b.id, role: 'user', content: 'intruder' });
     check('another user cannot write into the chat', write.error?.code === '42501', write.error?.message);
     check('another user cannot continue the chat', (await b.call('chat', 'POST', { content: 'x', conversationId: conversation })).status === 404);
@@ -230,9 +232,19 @@ try {
     check('signed-out people cannot use it', (await read(SUPABASE_ANON_KEY, { text: 'hi' })).status === 401);
   });
 } finally {
+  await group('Privacy controls', async () => {
+    const res = await a.call('export', 'GET');
+    const body = res.ok ? await res.json() : null;
+    check('data export returns the account data', res.ok && body?.format === 'muxi-export-v1' && body?.account?.email === a.email && Array.isArray(body?.data?.messages), res.ok ? body?.format : await res.text());
+    check('data export is not cacheable', res.headers.get('cache-control') === 'no-store');
+    const evil = await fetch(`${GATEWAY_URL}/health`, { headers: { Origin: 'https://evil.example' } });
+    check('unknown origins are refused', evil.status === 403 && !evil.headers.get('access-control-allow-origin'), String(evil.status));
+    const wrong = await a.call('account', 'DELETE', { confirm: 'DELETE', password: 'not-the-password' });
+    check('account deletion requires the password', wrong.status === 403, String(wrong.status));
+  });
   await group('Account deletion', async () => {
     for (const user of [a, b]) {
-      const res = await user.call('account', 'DELETE', { confirm: 'DELETE' });
+      const res = await user.call('account', 'DELETE', { confirm: 'DELETE', password: user.password });
       check('account and data deleted', res.ok, res.ok ? '' : await res.text());
     }
     check('deleted account cannot sign in', (await a.db.auth.signInWithPassword({ email: a.email, password: a.password })).error);

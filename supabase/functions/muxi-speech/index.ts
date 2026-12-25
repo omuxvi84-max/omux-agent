@@ -13,12 +13,32 @@ const VOICES = new Set([
   'en-GB-SoniaNeural', 'en-GB-RyanNeural', 'en-KE-AsiliaNeural', 'en-KE-ChilembaNeural',
 ]);
 const MAX = 600; // the app sends a few sentences at a time
-const CORS = {
-  'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
+const NATIVE_ORIGINS = [
+  'https://localhost', 'capacitor://localhost', 'http://localhost',
+  'http://localhost:5173', 'http://localhost:4173', 'http://127.0.0.1:5173', 'http://127.0.0.1:4173',
+];
 const env = (name: string) => Deno.env.get(name) ?? '';
-const fail = (status: number, error: string) => new Response(JSON.stringify({ error }), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+const originOf = (req: Request) => (req.headers.get('origin') ?? '').trim().replace(/\/$/, '');
+function allowedOrigins(): Set<string> {
+  const configured = env('APP_ORIGIN').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean);
+  return new Set([...configured, ...NATIVE_ORIGINS]);
+}
+function originAllowed(req: Request): boolean {
+  const origin = originOf(req);
+  return !origin || allowedOrigins().has(origin);
+}
+function corsHeaders(req: Request): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Max-Age': '600', 'Vary': 'Origin',
+    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
+  };
+  const origin = originOf(req);
+  if (origin && allowedOrigins().has(origin)) headers['Access-Control-Allow-Origin'] = origin;
+  return headers;
+}
+const fail = (req: Request, status: number, error: string) =>
+  new Response(JSON.stringify({ error }), { status, headers: { ...corsHeaders(req), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const xml = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, ' ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 const encoder = new TextEncoder();
@@ -145,22 +165,26 @@ async function speak(text: string, voice: string, rate: number): Promise<Uint8Ar
 }
 
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
-  if (req.method !== 'POST') return fail(405, 'Not found');
+  if (req.method === 'OPTIONS') {
+    if (!originAllowed(req)) return fail(req, 403, 'Origin not allowed');
+    return new Response(null, { status: 204, headers: corsHeaders(req) });
+  }
+  if (!originAllowed(req)) return fail(req, 403, 'Origin not allowed');
+  if (req.method !== 'POST') return fail(req, 405, 'Not found');
   const auth = req.headers.get('authorization') ?? '';
-  if (!auth) return fail(401, 'Please sign in');
+  if (!auth) return fail(req, 401, 'Please sign in');
   // Counts the request and proves the caller is signed in: it returns false without a user.
   const allowed = await fetch(`${env('SUPABASE_URL')}/rest/v1/rpc/consume_rate_limit`, {
     method: 'POST', headers: { apikey: env('SUPABASE_ANON_KEY'), Authorization: auth, 'Content-Type': 'application/json' },
     body: JSON.stringify({ bucket_name: 'speech', max_per_minute: 40 }),
   }).catch(() => null);
-  if (!allowed) return fail(503, 'Speech is unavailable right now');
-  if (!allowed.ok) return fail(401, 'Please sign in again');
-  if (await allowed.json() !== true) return fail(429, 'Too many requests. Wait a minute and try again.');
+  if (!allowed) return fail(req, 503, 'Speech is unavailable right now');
+  if (!allowed.ok) return fail(req, 401, 'Please sign in again');
+  if (await allowed.json() !== true) return fail(req, 429, 'Too many requests. Wait a minute and try again.');
 
   const body = await req.json().catch(() => ({}));
   const text = typeof body.text === 'string' ? body.text.trim() : '';
-  if (!text || text.length > MAX) return fail(400, `Send between 1 and ${MAX} characters`);
+  if (!text || text.length > MAX) return fail(req, 400, `Send between 1 and ${MAX} characters`);
   const voice = VOICES.has(body.voice) ? body.voice : 'en-US-AvaNeural';
   const rate = Math.min(1.5, Math.max(0.7, Number(body.rate) || 1));
   const started = Date.now();
@@ -168,10 +192,10 @@ Deno.serve(async (req) => {
   for (let attempt = 0; attempt < 2 && Date.now() - started < 4_000; attempt++) {
     try {
       const audio = await speak(text, voice, rate);
-      return new Response(audio as BodyInit, { headers: { ...CORS, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' } });
+      return new Response(audio as BodyInit, { headers: { ...corsHeaders(req), 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' } });
     } catch (e) {
-      console.warn('edge speech failed', attempt, e instanceof Error ? e.message : String(e));
+      console.warn(JSON.stringify({ event: 'edge_speech_failed', attempt, detail: (e instanceof Error ? e.message : String(e)).replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]').slice(0, 160) }));
     }
   }
-  return fail(502, 'This voice is unavailable right now');
+  return fail(req, 502, 'This voice is unavailable right now');
 });

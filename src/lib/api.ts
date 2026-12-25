@@ -92,9 +92,37 @@ export async function requestLiveToken(body: { language: string; conversationId?
   return (await (await gateway('live', 'POST', { ...body, timezone: timezone() })).json()) as { token: string; model: string };
 }
 
-export async function deleteAccount() {
-  await gateway('account', 'DELETE', { confirm: 'DELETE' });
+export async function deleteAccount(password: string) {
+  await gateway('account', 'DELETE', { confirm: 'DELETE', password });
   await supabase.auth.signOut({ scope: 'local' });
+}
+
+/** Downloads a complete JSON copy of the signed-in user's data. */
+export async function exportData(): Promise<void> {
+  const res = await gateway('export', 'GET');
+  const blob = await res.blob();
+  const disposition = res.headers.get('Content-Disposition') ?? '';
+  const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? `muxi-export-${new Date().toISOString().slice(0, 10)}.json`;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Privacy control: remove every chat and its messages (messages cascade). */
+export async function deleteAllChats(): Promise<void> {
+  const id = await userId();
+  ok(await supabase.from('conversations').delete().eq('user_id', id).select());
+}
+
+/** Privacy control: forget everything Muxi remembers about the user. */
+export async function clearMemories(): Promise<void> {
+  const id = await userId();
+  ok(await supabase.from('memories').delete().eq('user_id', id).select());
 }
 
 export async function upload(file: File): Promise<Attachment> {

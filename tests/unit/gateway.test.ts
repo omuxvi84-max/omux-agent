@@ -6,7 +6,7 @@ const CONVO = '22222222-2222-4222-8222-222222222222';
 const FILE = '33333333-3333-4333-8333-333333333333';
 type Row = Record<string, any>;
 let messages: Row[]; let approvals: Row[]; let usage: Row[]; let llm: Row[]; let native: Row[]; let tokens: Row[];
-let replies: Record<string, (body: Row, signal?: AbortSignal | null) => Response>; let limited: boolean; let liveModels: string[]; let seq: number;
+let replies: Record<string, (body: Row, signal?: AbortSignal | null) => Response>; let limited: boolean; let liveModels: string[]; let seq: number; let storageFiles: string[];
 
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status });
 const sse = (...events: unknown[]) => new Response(events.map((e) => `data: ${typeof e === 'string' ? e : JSON.stringify(e)}\n\n`).join(''));
@@ -14,31 +14,47 @@ const say = (text: string) => sse({ choices: [{ delta: { content: text } }] }, '
 
 beforeEach(() => {
   Object.assign(process.env, { SUPABASE_URL: 'https://db.test', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'service', GROQ_API_KEY: 'k', GEMINI_API_KEY: 'k', EXA_API_KEY: 'k', OPENROUTER_API_KEY: '', NVIDIA_API_KEY: '' });
-  approvals = []; usage = []; llm = []; native = []; tokens = []; limited = false; seq = 100; liveModels = ['gemini-4-live'];
+  approvals = []; usage = []; llm = []; native = []; tokens = []; limited = false; seq = 100; liveModels = ['gemini-4-live']; storageFiles = [];
   messages = [];
   replies = { groq: () => say('Hello'), gemini: () => say('From Gemini') };
   vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
     const url = new URL(input); const body = init.body ? JSON.parse(String(init.body)) : {}; const method = init.method ?? 'GET';
     const table = url.pathname.replace('/rest/v1/', '');
-    if (url.pathname === '/auth/v1/user') return new Headers(init.headers).get('authorization') === 'Bearer good' ? json({ id: USER }) : json({}, 401);
+    const paged = (rows: Row[]) => {
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      const limit = Number(url.searchParams.get('limit') ?? 1000);
+      return json(rows.slice(offset, offset + limit));
+    };
+    if (url.pathname === '/auth/v1/user') return new Headers(init.headers).get('authorization') === 'Bearer good' ? json({ id: USER, email: 'test@example.com' }) : json({}, 401);
+    if (url.pathname === '/auth/v1/token') return body.password === 'pw' ? json({ user: { id: USER, email: 'test@example.com' } }) : json({ error: 'invalid' }, 401);
+    if (url.pathname.startsWith('/auth/v1/admin/users/') && method === 'DELETE') return json({});
     if (table === 'rpc/consume_rate_limit') return json(!limited);
-    if (table === 'preferences') return json([{ tools: { personality: 'focus' } }]);
-    if (table === 'memories') return json([{ content: 'Lives in Lilongwe' }]);
-    if (table === 'profiles') return json([{ display_name: 'Davie' }]);
-    if (table === 'agents') return json([]);
-    if (table === 'conversations') return json(method === 'POST' ? [{ id: CONVO, ...body }] : [{ id: CONVO, agent_id: null }]);
-    if (table === 'approvals') { approvals.push(body); return json([body]); }
-    if (table === 'model_usage') { usage.push(body); return json([body]); }
-    if (table === 'stored_files') return json([{ object_path: `${USER}/a.pdf`, original_filename: 'a.pdf', content_type: 'application/pdf', file_size: 3 }]);
+    if (table === 'preferences') return paged([{ tools: { personality: 'focus' } }]);
+    if (table === 'memories') return paged([{ content: 'Lives in Lilongwe' }]);
+    if (table === 'profiles') return paged([{ display_name: 'Davie' }]);
+    if (table === 'agents') return paged([]);
+    if (table === 'tasks') return paged([]);
+    if (table === 'conversations') return method === 'POST' ? json([{ id: CONVO, ...body }]) : paged([{ id: CONVO, agent_id: null }]);
+    if (table === 'approvals') { if (method === 'POST') approvals.push(body); return paged(approvals); }
+    if (table === 'model_usage') { if (method === 'POST') usage.push(body); return paged(usage); }
+    if (table === 'audit_logs') return json([]);
+    if (table === 'stored_files') return paged([{ object_path: `${USER}/a.pdf`, original_filename: 'a.pdf', content_type: 'application/pdf', file_size: 3 }]);
     if (table === 'messages') {
       const id = url.searchParams.get('id')?.slice(3);
       if (method === 'POST') { const row = { id: `m${seq}`, seq: seq++, attachments: [], ...body }; messages.push(row); return json([row]); }
       if (method === 'PATCH') { const row = messages.find((m) => m.id === id)!; Object.assign(row, body); return json([row]); }
       if (method === 'DELETE') { messages = messages.filter((m) => m.id !== id); return json([]); }
-      expect(url.searchParams.get('order')).toBe('seq.desc');
-      return json([...messages].sort((a, b) => b.seq - a.seq).slice(0, Number(url.searchParams.get('limit'))));
+      const order = url.searchParams.get('order') ?? 'seq.desc';
+      expect(order).toMatch(/^seq\.(asc|desc)$/);
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      const limit = Number(url.searchParams.get('limit') ?? 40);
+      const sorted = [...messages].sort((a, b) => order === 'seq.asc' ? a.seq - b.seq : b.seq - a.seq);
+      return json(sorted.slice(offset, offset + limit));
     }
     if (url.pathname.startsWith('/storage/v1/object/authenticated/')) return new Response(new Uint8Array([1, 2, 3]));
+    if (url.pathname.startsWith('/storage/v1/object/sign/')) return json({ signedURL: '/object/sign/x?token=t' });
+    if (url.pathname.startsWith('/storage/v1/object/list/')) return json(storageFiles.map((name) => ({ name })));
+    if (url.pathname === '/storage/v1/object/omux-user-files' && method === 'DELETE') { storageFiles = []; return json([]); }
     if (url.host === 'api.exa.ai') return json({ results: [{ title: 'News', url: 'https://news.test/a', text: 'Kwacha steady' }] });
     if (url.pathname.endsWith('/auth_tokens')) { tokens.push(body); return json({ name: 'auth_tokens/abc' }); }
     if (url.pathname.endsWith(':streamGenerateContent')) { native.push(body); return sse({ candidates: [{ content: { parts: [{ text: 'It is a PDF' }] } }] }); }
@@ -148,4 +164,62 @@ describe('live', () => {
 
 it('will not delete an account without confirmation', async () => {
   expect((await call('account', {}, 'DELETE')).status).toBe(400);
+});
+
+
+describe('security controls', () => {
+  it('allows only configured origins and never returns a wildcard', async () => {
+    process.env.APP_ORIGIN = 'https://app.omuxvi.com';
+    const allowed = await handler(new Request('https://x/functions/v1/muxi/health', { headers: { origin: 'https://app.omuxvi.com' } }));
+    expect(allowed.headers.get('Access-Control-Allow-Origin')).toBe('https://app.omuxvi.com');
+    expect(allowed.headers.get('Vary')).toBe('Origin');
+    const evil = await handler(new Request('https://x/functions/v1/muxi/health', { headers: { origin: 'https://evil.example' } }));
+    expect(evil.status).toBe(403);
+    expect(evil.headers.get('Access-Control-Allow-Origin')).toBeNull();
+    const preflight = await handler(new Request('https://x/functions/v1/muxi/chat', { method: 'OPTIONS', headers: { origin: 'https://app.omuxvi.com' } }));
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('Access-Control-Allow-Origin')).toBe('https://app.omuxvi.com');
+    const blocked = await handler(new Request('https://x/functions/v1/muxi/chat', { method: 'OPTIONS', headers: { origin: 'https://evil.example' } }));
+    expect(blocked.status).toBe(403);
+    const native = await handler(new Request('https://x/functions/v1/muxi/health', { headers: { origin: 'https://localhost' } }));
+    expect(native.headers.get('Access-Control-Allow-Origin')).toBe('https://localhost');
+  });
+
+  it('exports the signed-in user data with short-lived file links', async () => {
+    const res = await handler(new Request('https://x/functions/v1/muxi/export', { headers: { authorization: 'Bearer good' } }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Disposition')).toContain('muxi-export-');
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    const body = await res.json();
+    expect(body.format).toBe('muxi-export-v1');
+    expect(body.account.email).toBe('test@example.com');
+    expect(Object.keys(body.data)).toContain('messages');
+    expect(body.data.stored_files[0].download_url).toContain('/storage/v1/object/sign/');
+    expect(JSON.stringify(body)).not.toContain('SUPABASE_SERVICE_ROLE_KEY');
+    limited = true;
+    expect((await call('export', undefined, 'GET')).status).toBe(429);
+  });
+
+  it('requires the account password before permanent deletion', async () => {
+    expect((await call('account', { confirm: 'DELETE' }, 'DELETE')).status).toBe(400);
+    expect((await call('account', { confirm: 'DELETE', password: 'wrong' }, 'DELETE')).status).toBe(403);
+    storageFiles = ['a.txt', 'b.txt'];
+    const res = await call('account', { confirm: 'DELETE', password: 'pw' }, 'DELETE');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: true });
+    expect(storageFiles).toEqual([]);
+  });
+
+  it('redacts secrets, emails and ids from log details', async () => {
+    const { redact } = await import('../../supabase/functions/muxi/index');
+    const line = redact(`failed for user@example.com token Bearer abcdefghijklmnopqrstuvwxyz.abcdefghij.abcdefghij key sk-1234567890abcdef id ${USER}`);
+    expect(line).not.toContain('user@example.com');
+    expect(line).not.toContain('abcdefghijklmnopqrstuvwxyz');
+    expect(line).not.toContain('sk-1234567890abcdef');
+    expect(line).not.toContain(USER);
+    expect(line).toContain('[email]');
+    expect(line).toContain('[jwt]');
+    expect(line).toContain('[key]');
+    expect(line).toContain('[id]');
+  });
 });

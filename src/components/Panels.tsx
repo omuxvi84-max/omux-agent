@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Check, Pencil, Pin, PinOff, Plus, Square, Trash2, Volume2, X } from 'lucide-react';
-import { deleteAccount, ok, openFile, removeFile, userId } from '../lib/api';
+import { clearMemories, deleteAccount, deleteAllChats, exportData, ok, openFile, removeFile, userId } from '../lib/api';
 import { DEFAULT_VOICE, READING_VOICES } from '../lib/config';
 import { readAloud } from '../lib/speech';
 import { supabase } from '../lib/supabase';
@@ -130,7 +130,9 @@ function Settings({ notify, prefs, setPrefs, email }: Common & { prefs: Prefs; s
   const [saved, setSaved] = useState('');
   const edited = useRef(false);
   const [typed, setTyped] = useState<string | null>(null);
+  const [password, setPassword] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [exporting, setExporting] = useState(false);
   useEffect(() => {
     void (async () => {
       const { data } = await supabase.from('profiles').select('display_name').eq('user_id', await userId()).maybeSingle();
@@ -170,12 +172,20 @@ function Settings({ notify, prefs, setPrefs, email }: Common & { prefs: Prefs; s
     <button className="secondary" onClick={() => void sample()}>{playing ? <Square /> : <Volume2 />} {playing ? 'Stop' : 'Hear this voice'}</button>
     <label className="switch">Use memory in chats<input type="checkbox" role="switch" checked={prefs.memoryEnabled !== false} onChange={(e) => setPrefs({ memoryEnabled: e.target.checked })} /></label>
     <hr />
+    <p className="note">Your data</p>
+    <button className="secondary" disabled={exporting} onClick={async () => { setExporting(true); if (await attempt(notify, exportData)) notify('Your data export was downloaded.'); setExporting(false); }}>{exporting ? 'Preparing export…' : 'Download my data'}</button>
+    <button className="text danger" onClick={() => { if (confirm('Delete all chats and messages? This cannot be undone.')) void attempt(notify, deleteAllChats); }}>Delete all chats</button>
+    <button className="text danger" onClick={() => { if (confirm('Clear every memory? This cannot be undone.')) void attempt(notify, clearMemories); }}>Clear all memories</button>
+    <hr />
     <p className="note">Signed in as {email}</p>
     <button className="secondary" onClick={() => supabase.auth.signOut({ scope: 'local' })}>Sign out</button>
-    {typed === null ? <button className="text danger" onClick={() => setTyped('')}>Delete account</button> : (
-      <form className="danger-zone" onSubmit={async (e) => { e.preventDefault(); setDeleting(true); await attempt(notify, deleteAccount); setDeleting(false); }}>
-        <label>This permanently deletes your chats, files and memory. Type DELETE to confirm.<input value={typed} autoFocus autoCapitalize="characters" onChange={(e) => setTyped(e.target.value)} /></label>
-        <div className="row"><button className="primary danger" disabled={typed !== 'DELETE' || deleting}>{deleting ? 'Deleting…' : 'Delete account'}</button><button type="button" className="text" onClick={() => setTyped(null)}>Cancel</button></div>
+    {typed === null ? <button className="text danger" onClick={() => { setPassword(''); setTyped(''); }}>Delete account</button> : (
+      <form className="danger-zone" onSubmit={async (e) => { e.preventDefault(); setDeleting(true); if (await attempt(notify, () => deleteAccount(password))) setTyped(null); setDeleting(false); }}>
+        <label>This permanently deletes your chats, files and memory. Type DELETE and enter your password to confirm.
+          <input value={typed} autoFocus autoCapitalize="characters" onChange={(e) => setTyped(e.target.value)} />
+          <input type="password" autoComplete="current-password" aria-label="Password" placeholder="Your password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        <div className="row"><button className="primary danger" disabled={typed !== 'DELETE' || !password || deleting}>{deleting ? 'Deleting…' : 'Delete account'}</button><button type="button" className="text" onClick={() => { setTyped(null); setPassword(''); }}>Cancel</button></div>
       </form>
     )}
   </div>;
