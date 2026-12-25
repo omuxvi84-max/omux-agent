@@ -173,13 +173,13 @@ export class LiveSession {
     const socket = new WebSocket(`${ENDPOINT}?access_token=${encodeURIComponent(token)}`);
     this.socket = socket;
     // The configuration is locked inside the token; the first frame only has to name the model.
-    socket.onopen = () => socket.send(JSON.stringify({ setup: { model: `models/${model}` } }));
+    socket.onopen = () => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ setup: { model: `models/${model}` } })); };
     // Frames arrive as Blobs. Chain them so audio never plays out of order.
     let chain = Promise.resolve();
     socket.onmessage = (e) => {
       chain = chain.then(async () => {
         const text = typeof e.data === 'string' ? e.data : await (e.data as Blob).text();
-        if (socket === this.socket && !this.ended) this.receive(JSON.parse(text));
+        if (socket === this.socket && !this.ended && text.trim()) this.receive(JSON.parse(text));
       }).catch(() => {});
     };
     socket.onclose = () => { if (socket === this.socket && !this.ended) void this.reconnect(); };

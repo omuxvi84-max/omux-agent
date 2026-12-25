@@ -142,6 +142,12 @@ describe('chat', () => {
     expect(llm[0].messages[0].content).toContain('Kwacha steady');
   });
 
+  it('searches with the file name when the message has no text', async () => {
+    const out = await events(await call('chat', { content: '', attachments: [{ id: FILE, name: 'kwacha.pdf', type: 'application/pdf' }], search: true }));
+    expect(out.find((e) => e.type === 'tool')).toMatchObject({ name: 'web_search', status: 'done' });
+    expect(out.at(-1)!.type).toBe('done');
+  });
+
   it('pulls YouTube videos into chat metadata', async () => {
     process.env.YOUTUBE_API_KEY = 'k';
     replies.groq = (body) => body.messages.at(-1).role === 'tool' ? say('Here is a video') : sse(
