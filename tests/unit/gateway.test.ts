@@ -37,7 +37,7 @@ beforeEach(() => {
     if (table === 'conversations') return method === 'POST' ? json([{ id: CONVO, ...body }]) : paged([{ id: CONVO, agent_id: null }]);
     if (table === 'approvals') { if (method === 'POST') approvals.push(body); return paged(approvals); }
     if (table === 'model_usage') { if (method === 'POST') usage.push(body); return paged(usage); }
-    if (table === 'audit_logs') return json([]);
+    if (table === 'audit_logs' || table === 'google_connections') return json([]);
     if (table === 'stored_files') return paged([{ object_path: `${USER}/a.pdf`, original_filename: 'a.pdf', content_type: 'application/pdf', file_size: 3 }]);
     if (table === 'messages') {
       const id = url.searchParams.get('id')?.slice(3);
@@ -56,6 +56,9 @@ beforeEach(() => {
     if (url.pathname.startsWith('/storage/v1/object/list/')) return json(storageFiles.map((name) => ({ name })));
     if (url.pathname === '/storage/v1/object/omux-user-files' && method === 'DELETE') { storageFiles = []; return json([]); }
     if (url.host === 'api.exa.ai') return json({ results: [{ title: 'News', url: 'https://news.test/a', text: 'Kwacha steady' }] });
+    if (url.host === 'www.googleapis.com' && url.pathname.startsWith('/youtube/v3/search')) {
+      return json({ items: [{ id: { videoId: 'abc123xyz01' }, snippet: { title: 'Kwacha explainer', channelTitle: 'News MW' } }] });
+    }
     if (url.pathname.endsWith('/auth_tokens')) { tokens.push(body); return json({ name: 'auth_tokens/abc' }); }
     if (url.pathname.endsWith(':streamGenerateContent')) { native.push(body); return sse({ candidates: [{ content: { parts: [{ text: 'It is a PDF' }] } }] }); }
     if (url.pathname === '/v1beta/models') return json({ models: liveModels.map((m) => ({ name: `models/${m}`, supportedGenerationMethods: ['bidiGenerateContent'] })) });
@@ -125,6 +128,24 @@ describe('chat', () => {
     expect(llm[0].messages[0].content).toContain('Kwacha steady');
   });
 
+  it('pulls YouTube videos into chat metadata', async () => {
+    process.env.YOUTUBE_API_KEY = 'k';
+    replies.groq = (body) => body.messages.at(-1).role === 'tool' ? say('Here is a video') : sse(
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'youtube_search', arguments: '{"query":"kwacha"' } }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '}' } }] } }] }, '[DONE]');
+    const out = await events(await call('chat', { content: 'show a video about the kwacha' }));
+    expect(out.at(-1)!.message.metadata.videos).toEqual([{
+      id: 'abc123xyz01', title: 'Kwacha explainer', channel: 'News MW',
+      thumb: 'https://i.ytimg.com/vi/abc123xyz01/hqdefault.jpg', url: 'https://www.youtube.com/watch?v=abc123xyz01',
+    }]);
+  });
+
+  it('uses the model the user picked before falling back', async () => {
+    replies.gemini = () => say('From the chosen model');
+    const out = await events(await call('chat', { content: 'hi', model: { provider: 'gemini', id: 'gemini-flash-latest' } }));
+    expect(out.at(-1)!.message).toMatchObject({ content: 'From the chosen model', metadata: { provider: 'gemini' } });
+  });
+
   it('routes PDFs to Gemini with the file inline', async () => {
     const out = await events(await call('chat', { content: 'What is this?', attachments: [{ id: FILE, name: 'a.pdf', type: 'application/pdf' }] }));
     expect(native[0].contents[0].parts[0].inlineData).toEqual({ mimeType: 'application/pdf', data: 'AQID' });
@@ -164,6 +185,16 @@ describe('live', () => {
 
 it('will not delete an account without confirmation', async () => {
   expect((await call('account', {}, 'DELETE')).status).toBe(400);
+});
+
+it('lists working models grouped by provider', async () => {
+  const res = await call('models', undefined, 'GET');
+  expect(res.status).toBe(200);
+  const body = await res.json();
+  expect(body.providers.map((p: { id: string }) => p.id)).toEqual(['groq', 'gemini', 'opencode', 'openrouter', 'nvidia']);
+  expect(body.providers.find((p: { id: string }) => p.id === 'groq').configured).toBe(true);
+  expect(body.providers.find((p: { id: string }) => p.id === 'opencode').configured).toBe(false);
+  expect(body.providers.find((p: { id: string }) => p.id === 'groq').models.length).toBeGreaterThan(0);
 });
 
 
@@ -212,10 +243,11 @@ describe('security controls', () => {
 
   it('redacts secrets, emails and ids from log details', async () => {
     const { redact } = await import('../../supabase/functions/muxi/index');
-    const line = redact(`failed for user@example.com token Bearer abcdefghijklmnopqrstuvwxyz.abcdefghij.abcdefghij key sk-1234567890abcdef id ${USER}`);
+    const line = redact(`failed for user@example.com token Bearer abcdefghijklmnopqrstuvwxyz.abcdefghij.abcdefghij key sk-1234567890abcdef oc_sk_testdata1234567890 id ${USER}`);
     expect(line).not.toContain('user@example.com');
     expect(line).not.toContain('abcdefghijklmnopqrstuvwxyz');
     expect(line).not.toContain('sk-1234567890abcdef');
+    expect(line).not.toContain('oc_sk_testdata1234567890');
     expect(line).not.toContain(USER);
     expect(line).toContain('[email]');
     expect(line).toContain('[jwt]');

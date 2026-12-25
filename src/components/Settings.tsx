@@ -1,23 +1,23 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
-  ArrowLeft, Brain, Check, ChevronRight, Cloud, FileText, Info, ListChecks, Palette, Pencil, Pin, PinOff,
+  ArrowLeft, Brain, Check, ChevronRight, Cloud, Cpu, FileText, Info, ListChecks, Palette, Pencil, Pin, PinOff,
   Plus, Shield, Sparkles, Square, Trash2, User, Volume2, X, LifeBuoy, Bot, LogOut, Download, Camera,
 } from 'lucide-react';
 import {
-  clearMemories, deleteAccount, deleteAllChats, exportData, googleStart, googleStatus, ok, openFile, removeAvatar,
+  clearMemories, deleteAccount, deleteAllChats, exportData, googleStart, googleStatus, listModels, ok, openFile, removeAvatar,
   removeFile, savePrefs, saveProfile, uploadAvatar, userId, getProfile,
 } from '../lib/api';
 import { DEFAULT_VOICE, READING_VOICES } from '../lib/config';
 import { readAloud } from '../lib/speech';
 import { supabase } from '../lib/supabase';
-import type { Agent, Appearance, Memory, Prefs, Profile, StoredFile, Task } from '../lib/types';
+import type { Agent, Appearance, Memory, ModelProvider, Prefs, Profile, StoredFile, Task } from '../lib/types';
 import { useTable } from '../lib/useTable';
 import Support from './Support';
 
 export type SettingsPage =
   | 'hub' | 'profile' | 'voice' | 'personality' | 'appearance' | 'integrations'
-  | 'about' | 'privacy' | 'support' | 'memory' | 'tasks' | 'files' | 'agents';
+  | 'about' | 'privacy' | 'support' | 'memory' | 'tasks' | 'files' | 'agents' | 'models';
 
 type Common = { notify: (t: string) => void };
 type Props = Common & {
@@ -51,6 +51,7 @@ const GROUPS: { title: string; items: { id: SettingsPage; label: string; hint: s
     items: [
       { id: 'personality', label: 'Personality', hint: 'How Muxi talks and behaves', icon: Sparkles },
       { id: 'voice', label: 'Voice', hint: 'Live voice, reading voice and speed', icon: Volume2 },
+      { id: 'models', label: 'Models', hint: 'Choose which AI model Muxi uses', icon: Cpu },
       { id: 'appearance', label: 'Appearance', hint: 'Theme, accent and text size', icon: Palette },
       { id: 'agents', label: 'Agents', hint: 'Custom roles and instructions', icon: Bot },
       { id: 'memory', label: 'Memory', hint: 'What Muxi remembers about you', icon: Brain },
@@ -188,6 +189,48 @@ function VoicePage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPref
   );
 }
 
+/* ---------- Models ---------- */
+
+function ModelsPage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPrefs: (p: Prefs) => void }) {
+  const [providers, setProviders] = useState<ModelProvider[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const selected = prefs.model;
+  useEffect(() => {
+    void listModels().then((data) => setProviders(data.providers ?? [])).catch(() => notify('Models could not be loaded. Check your connection.'))
+      .finally(() => setLoaded(true));
+  }, [notify]);
+  const pick = (provider: string, id: string) => setPrefs({ model: { provider, id } });
+  const auto = !selected?.provider || !selected?.id;
+  return (
+    <div className="fields">
+      <p className="note">Muxi tries your pick first, then falls back if that model is busy. Auto uses the fastest available model.</p>
+      <button type="button" role="radio" aria-checked={auto} className={auto ? 'choice on' : 'choice'} onClick={() => setPrefs({ model: null })}>
+        <strong>Auto</strong><small>Route across every working provider</small>
+        {auto && <Check className="choice-tick" />}
+      </button>
+      {loaded && !providers.length && <p className="empty">No models are reachable right now.</p>}
+      {providers.map((p) => (
+        <section key={p.id} className="settings-group">
+          <h3>{p.label}{!p.configured ? ' · not configured' : p.reachable ? '' : ' · unreachable'}</h3>
+          <div className="choice-grid">
+            {p.models.map((m) => {
+              const on = selected?.provider === p.id && selected?.id === m.id;
+              return (
+                <button key={m.id} type="button" role="radio" aria-checked={on} disabled={!p.configured}
+                  className={on ? 'choice on' : 'choice'} onClick={() => pick(p.id, m.id)}>
+                  <strong>{m.label}</strong>
+                  <small>{[m.free ? 'Free' : null, m.think ? 'DeepThink' : null, m.verified ? 'Verified' : 'Listed'].filter(Boolean).join(' · ')}</small>
+                  {on && <Check className="choice-tick" />}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 /* ---------- Personality ---------- */
 
 const PERSONALITIES: [string, string, string][] = [
@@ -299,12 +342,13 @@ function AboutPage() {
         <h2>Muxi</h2>
         <p>Version 1.0.0</p>
       </div>
-      <p className="note">Muxi is a personal AI assistant by Omux VI. It chats, searches the web, reads files, remembers what matters and talks with you by voice.</p>
+      <p className="note">Muxi is a personal AI assistant by Omux VI. It chats, searches the web, finds videos, reads files, remembers what matters and talks with you by voice.</p>
       <ul className="about-list">
-        <li><strong>Chat</strong><span>Streaming answers with sources and file reading</span></li>
+        <li><strong>Chat</strong><span>Streaming answers with sources, charts and file reading</span></li>
         <li><strong>Voice</strong><span>Live conversation you can interrupt, plus read-aloud</span></li>
         <li><strong>Memory</strong><span>Facts you approve, editable and clearable</span></li>
-        <li><strong>Tools</strong><span>Web search, tasks, memory and Google integrations</span></li>
+        <li><strong>Models</strong><span>Pick Auto or a working model from every connected provider</span></li>
+        <li><strong>Tools</strong><span>Web search, YouTube, tasks, memory, threat lookup and Google</span></li>
         <li><strong>Privacy</strong><span>Your data stays in your account and can be exported or deleted</span></li>
       </ul>
       <p className="note">Built by the Omux VI engineering team.</p>
@@ -445,7 +489,7 @@ function AgentsPage({ notify, agents, active, reload, onUse }: Common & { agents
 const TITLES: Record<SettingsPage, string> = {
   hub: 'Settings', profile: 'Profile', voice: 'Voice', personality: 'Personality', appearance: 'Appearance',
   integrations: 'Integrations', about: 'About', privacy: 'Privacy', support: 'Support & Services',
-  memory: 'Memory', tasks: 'Tasks', files: 'Files', agents: 'Agents',
+  memory: 'Memory', tasks: 'Tasks', files: 'Files', agents: 'Agents', models: 'Models',
 };
 
 export default function Settings(props: Props) {
@@ -455,6 +499,7 @@ export default function Settings(props: Props) {
       case 'hub': return <Hub notify={notify} onPage={onPage} email={email} onClose={onClose} />;
       case 'profile': return <ProfilePage notify={notify} />;
       case 'voice': return <VoicePage notify={notify} prefs={prefs} setPrefs={setPrefs} />;
+      case 'models': return <ModelsPage notify={notify} prefs={prefs} setPrefs={setPrefs} />;
       case 'personality': return <PersonalityPage notify={notify} prefs={prefs} setPrefs={setPrefs} />;
       case 'appearance': return <AppearancePage notify={notify} prefs={prefs} setPrefs={setPrefs} />;
       case 'integrations': return <IntegrationsPage notify={notify} />;

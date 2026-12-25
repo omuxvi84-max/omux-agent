@@ -139,7 +139,7 @@ export function useChat(notify: (text: string) => void) {
     return true;
   }, [notify]);
 
-  const send = useCallback((content: string, attachments: Attachment[], options: { think: boolean; search: boolean; agentId: string | null }) => {
+  const send = useCallback((content: string, attachments: Attachment[], options: { think: boolean; search: boolean; agentId: string | null; model?: { provider: string; id: string } | null }) => {
     const base = { error: null, seq: Number.MAX_SAFE_INTEGER, created_at: new Date().toISOString(), metadata: { sources: [], tools: [] } };
     const messageId = crypto.randomUUID();
     return run(

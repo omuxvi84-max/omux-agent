@@ -1,8 +1,9 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, Copy, FileText, LoaderCircle, RotateCcw, Volume2 } from 'lucide-react';
-import type { Message } from '../lib/types';
+import { previewAttachment } from '../lib/api';
+import type { Attachment, Message, Video } from '../lib/types';
 
 // Turns [1] and 【1】 into links to the matching source.
 function cite(message: Message): string {
@@ -14,6 +15,59 @@ function cite(message: Message): string {
   });
 }
 
+function ChartBlock({ raw }: { raw: string }) {
+  let data: { type?: string; title?: string; items?: { label: string; value: number }[] } | null = null;
+  try { data = JSON.parse(raw); } catch { return <pre><code>{raw}</code></pre>; }
+  const items = (data?.items ?? []).filter((i) => i && typeof i.label === 'string' && Number.isFinite(Number(i.value))).slice(0, 12);
+  if (!items.length) return <pre><code>{raw}</code></pre>;
+  const max = Math.max(...items.map((i) => Math.abs(Number(i.value))), 1);
+  return (
+    <figure className="chart">
+      {data?.title && <figcaption>{data.title}</figcaption>}
+      <ul className={data?.type === 'row' ? 'chart-row' : 'chart-bar'}>
+        {items.map((i) => (
+          <li key={i.label}>
+            <span className="chart-label">{i.label}</span>
+            <span className="chart-track"><i style={{ width: `${Math.max(4, (Math.abs(Number(i.value)) / max) * 100)}%` }} /></span>
+            <span className="chart-value">{i.value}</span>
+          </li>
+        ))}
+      </ul>
+    </figure>
+  );
+}
+
+function VideoCard({ video }: { video: Video }) {
+  const [play, setPlay] = useState(false);
+  return (
+    <article className="yt">
+      {play
+        ? <iframe title={video.title} src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1`} allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowFullScreen />
+        : <button type="button" className="yt-thumb" onClick={() => setPlay(true)} aria-label={`Play ${video.title}`}>
+            <img src={video.thumb} alt="" />
+            <span className="yt-play" aria-hidden="true" />
+          </button>}
+      <div className="yt-meta">
+        <strong>{video.title}</strong>
+        {video.channel && <small>{video.channel}</small>}
+        <a href={video.url} target="_blank" rel="noopener noreferrer">Open on YouTube</a>
+      </div>
+    </article>
+  );
+}
+
+function FileChip({ file }: { file: Attachment }) {
+  const [src, setSrc] = useState(file.preview ?? null);
+  useEffect(() => {
+    if (src || !file.type.startsWith('image/')) return;
+    let live = true;
+    void previewAttachment(file.id).then((url) => { if (live && url) setSrc(url); });
+    return () => { live = false; };
+  }, [file.id, file.type, src]);
+  if (src) return <a className="file-image" href={src} target="_blank" rel="noopener noreferrer"><img src={src} alt={file.name} /></a>;
+  return <span className="file"><FileText /> {file.name}</span>;
+}
+
 type Props = { message: Message; last: boolean; status: string; reading: 'loading' | 'playing' | null; onRetry: () => void; onSpeak: (m: Message) => void };
 
 function MessageItem({ message: m, last, status, reading, onRetry, onSpeak }: Props) {
@@ -21,12 +75,13 @@ function MessageItem({ message: m, last, status, reading, onRetry, onSpeak }: Pr
   if (m.role === 'user') {
     return (
       <article className="message user" aria-label="You">
-        {m.attachments.map((a) => <span className="file" key={a.id}><FileText /> {a.name}</span>)}
+        {m.attachments.map((a) => <FileChip key={a.id} file={a} />)}
         {m.content && <p>{m.content}</p>}
       </article>
     );
   }
   const streaming = m.status === 'streaming';
+  const videos = m.metadata.videos ?? [];
   const copy = async () => {
     try { await navigator.clipboard.writeText(m.content); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* clipboard blocked */ }
   };
@@ -34,12 +89,19 @@ function MessageItem({ message: m, last, status, reading, onRetry, onSpeak }: Pr
     <article className="message assistant" aria-label="Muxi" aria-busy={streaming}>
       {m.metadata.tools.filter((t) => t.status !== 'awaiting_approval').map((t, i) => <p className="tool" key={i}>{t.status === 'failed' ? `Could not finish: ${t.summary}` : t.summary}</p>)}
       {m.content && (
-        // Images are not rendered: a remote image could leak what is in the chat.
+        // Remote images are not rendered: a random URL could leak what is in the chat.
         <Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']} components={{
           a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
           table: ({ children }) => <div className="scroll"><table>{children}</table></div>,
+          pre: ({ children }) => {
+            const child = Array.isArray(children) ? children[0] : children;
+            const props = (child && typeof child === 'object' && 'props' in child) ? (child as { props: { className?: string; children?: unknown } }).props : null;
+            if (props?.className?.includes('language-chart')) return <ChartBlock raw={String(props.children ?? '').trim()} />;
+            return <pre>{children}</pre>;
+          },
         }}>{cite(m)}</Markdown>
       )}
+      {videos.length > 0 && <div className="yt-list">{videos.map((v) => <VideoCard key={v.id} video={v} />)}</div>}
       {streaming && (!m.content || status) && <p className="working">{status || 'Thinking'}</p>}
       {m.status === 'error' && <p className="note bad" role="alert">{m.error || 'Something went wrong.'}</p>}
       {m.metadata.stopped && <p className="tool">You stopped this answer.</p>}

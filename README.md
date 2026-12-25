@@ -1,10 +1,21 @@
 # Muxi
 
-Personal AI assistant by Omux VI, for web and Android: streaming chat, live voice you can interrupt, web search with sources, files, memory, tasks and custom agents.
+Personal AI assistant by Omux VI, for web and Android: streaming chat, live voice you can interrupt, web search with sources, YouTube in the thread, files, memory, tasks, custom agents and a model picker.
+
+![Muxi chat](docs/muxi-design.png)
 
 - **App:** React, Vite, Capacitor (`src`, `android`)
 - **Backend:** Supabase auth, Postgres, storage and realtime, plus the `muxi` and `muxi-speech` Edge Functions (`supabase`)
-- **Models:** Groq first, then Gemini, OpenRouter and NVIDIA. Gemini reads images and PDFs and runs live voice. Exa runs web search. Microsoft Edge voices read answers aloud, and the phone's own voice takes over if they are unavailable.
+- **Models:** Auto-routes Groq, Gemini, OpenCode (free models), OpenRouter and NVIDIA. You can pin a working model in Settings. Gemini reads images and PDFs and runs live voice. Exa runs web search. YouTube Data API places videos in chat. Threat intel looks up public IPs, domains and URLs. Microsoft Edge voices read answers aloud, and the phone's own voice takes over if they are unavailable.
+
+## Screens
+
+| Screen | What it is |
+| --- | --- |
+| Splash / onboarding | First-run welcome, then personality |
+| Sign in / register | Email, password strength, recovery |
+| Chat | Sessions in the menu; New chat, notifications and Settings in the header |
+| Settings | Profile, voice, **models**, personality, appearance, agents, memory, tasks, files, integrations, privacy, support, about |
 
 ## Run locally
 

@@ -1,6 +1,6 @@
 import { GATEWAY_URL, SUPABASE_ANON_KEY } from './config';
 import { supabase } from './supabase';
-import type { Attachment, Message, Prefs, Profile, StoredFile } from './types';
+import type { Attachment, Message, ModelProvider, Prefs, Profile, StoredFile } from './types';
 
 const BUCKET = 'omux-user-files';
 export const MAX_FILE_BYTES = 12 * 1024 * 1024;
@@ -49,6 +49,7 @@ export function normalise(row: any): Message {
     metadata: {
       sources: Array.isArray(meta.sources) ? meta.sources.filter((s: any) => /^https?:\/\//.test(s?.url)) : [],
       tools: Array.isArray(meta.tools) ? meta.tools : [], stopped: Boolean(meta.stopped),
+      videos: Array.isArray(meta.videos) ? meta.videos.filter((v: any) => /^[\w-]{6,20}$/.test(v?.id) && /^https:\/\/www\.youtube\.com\/watch\?v=/.test(v?.url)) : [],
     },
   };
 }
@@ -64,7 +65,12 @@ export type ChatEvent =
 export type ChatRequest = {
   content?: string; conversationId?: string; messageId?: string; agentId?: string | null;
   attachments?: Attachment[]; think?: boolean; search?: boolean; regenerate?: boolean;
+  model?: { provider: string; id: string } | null;
 };
+
+export async function listModels() {
+  return (await (await gateway('models', 'GET')).json()) as { providers: ModelProvider[] };
+}
 
 export async function streamChat(request: ChatRequest, onEvent: (e: ChatEvent) => void, signal: AbortSignal) {
   const res = await gateway('chat', 'POST', { ...request, timezone: timezone() }, signal);
@@ -151,6 +157,16 @@ export async function upload(file: File): Promise<Attachment> {
 }
 export async function openFile(path: string) {
   return ok(await supabase.storage.from(BUCKET).createSignedUrl(path, 300)).signedUrl;
+}
+const previewCache = new Map<string, string>();
+export async function previewAttachment(id: string): Promise<string | null> {
+  const hit = previewCache.get(id);
+  if (hit) return hit;
+  const row = ok(await supabase.from('stored_files').select('object_path,content_type').eq('id', id).maybeSingle());
+  if (!row || !String(row.content_type).startsWith('image/')) return null;
+  const url = await openFile(row.object_path);
+  previewCache.set(id, url);
+  return url;
 }
 export async function removeFile(file: StoredFile) {
   ok(await supabase.storage.from(BUCKET).remove([file.object_path]));
