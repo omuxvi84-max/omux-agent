@@ -1,0 +1,482 @@
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Capacitor } from '@capacitor/core';
+import {
+  ArrowLeft, Brain, Check, ChevronRight, Cloud, FileText, Info, ListChecks, Palette, Pencil, Pin, PinOff,
+  Plus, Shield, Sparkles, Square, Trash2, User, Volume2, X, LifeBuoy, Bot, LogOut, Download, Camera,
+} from 'lucide-react';
+import {
+  clearMemories, deleteAccount, deleteAllChats, exportData, googleStart, googleStatus, ok, openFile, removeAvatar,
+  removeFile, savePrefs, saveProfile, uploadAvatar, userId, getProfile,
+} from '../lib/api';
+import { DEFAULT_VOICE, READING_VOICES } from '../lib/config';
+import { readAloud } from '../lib/speech';
+import { supabase } from '../lib/supabase';
+import type { Agent, Appearance, Memory, Prefs, Profile, StoredFile, Task } from '../lib/types';
+import { useTable } from '../lib/useTable';
+import Support from './Support';
+
+export type SettingsPage =
+  | 'hub' | 'profile' | 'voice' | 'personality' | 'appearance' | 'integrations'
+  | 'about' | 'privacy' | 'support' | 'memory' | 'tasks' | 'files' | 'agents';
+
+type Common = { notify: (t: string) => void };
+type Props = Common & {
+  page: SettingsPage; onPage: (p: SettingsPage) => void; onClose: () => void;
+  prefs: Prefs; setPrefs: (p: Prefs) => void; email: string;
+  agents: Agent[]; active: Agent | undefined; reloadAgents: () => Promise<void>; onUse: (a: Agent) => void;
+};
+
+const attempt = async (notify: Common['notify'], work: () => Promise<unknown>) => {
+  try { await work(); return true; } catch (e) { notify(e instanceof Error ? e.message : 'That did not work. Please try again.'); return false; }
+};
+
+function AddLine({ label, onAdd }: { label: string; onAdd: (t: string) => Promise<boolean> }) {
+  const [text, setText] = useState('');
+  const submit = async (e: FormEvent) => { e.preventDefault(); if (text.trim() && await onAdd(text.trim())) setText(''); };
+  return <form className="add" onSubmit={submit}><input value={text} maxLength={300} aria-label={label} placeholder={label} onChange={(e) => setText(e.target.value)} /><button className="icon" aria-label="Add" disabled={!text.trim()}><Plus /></button></form>;
+}
+
+/* ---------- Hub ---------- */
+
+const GROUPS: { title: string; items: { id: SettingsPage; label: string; hint: string; icon: typeof User }[] }[] = [
+  {
+    title: 'Account',
+    items: [
+      { id: 'profile', label: 'Profile', hint: 'Name, username, photo and bio', icon: User },
+      { id: 'privacy', label: 'Privacy', hint: 'Data, memory and account controls', icon: Shield },
+    ],
+  },
+  {
+    title: 'Assistant',
+    items: [
+      { id: 'personality', label: 'Personality', hint: 'How Muxi talks and behaves', icon: Sparkles },
+      { id: 'voice', label: 'Voice', hint: 'Live voice, reading voice and speed', icon: Volume2 },
+      { id: 'appearance', label: 'Appearance', hint: 'Theme, accent and text size', icon: Palette },
+      { id: 'agents', label: 'Agents', hint: 'Custom roles and instructions', icon: Bot },
+      { id: 'memory', label: 'Memory', hint: 'What Muxi remembers about you', icon: Brain },
+      { id: 'tasks', label: 'Tasks', hint: 'Your to-do list', icon: ListChecks },
+      { id: 'files', label: 'Files', hint: 'Files you have shared', icon: FileText },
+    ],
+  },
+  {
+    title: 'Connections & help',
+    items: [
+      { id: 'integrations', label: 'Integrations', hint: 'Google Calendar, Gmail, Drive, Sheets', icon: Cloud },
+      { id: 'support', label: 'Support & Services', hint: 'Get help, report a problem, services', icon: LifeBuoy },
+      { id: 'about', label: 'About', hint: 'Version, capabilities and legal', icon: Info },
+    ],
+  },
+];
+
+function Hub({ onPage, email, onClose }: Common & { onPage: (p: SettingsPage) => void; email: string; onClose: () => void }) {
+  return (
+    <div className="settings-hub">
+      <div className="settings-account">
+        <div className="avatar"><User /></div>
+        <div><strong>{email || 'Signed in'}</strong><small>Muxi account</small></div>
+      </div>
+      {GROUPS.map((group) => (
+        <section key={group.title} className="settings-group">
+          <h3>{group.title}</h3>
+          <ul className="settings-list">
+            {group.items.map(({ id, label, hint, icon: Icon }) => (
+              <li key={id}>
+                <button className="settings-row" onClick={() => onPage(id)}>
+                  <span className="settings-icon"><Icon /></span>
+                  <span className="settings-text"><strong>{label}</strong><small>{hint}</small></span>
+                  <ChevronRight className="chev" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <button className="secondary" onClick={onClose}>Done</button>
+    </div>
+  );
+}
+
+/* ---------- Profile ---------- */
+
+function ProfilePage({ notify }: Common) {
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
+  const [bio, setBio] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    void getProfile().then((p) => {
+      setProfile(p);
+      setName(p?.display_name ?? '');
+      setUsername(p?.username ?? '');
+      setBio(p?.bio ?? '');
+    }).catch(() => {});
+  }, []);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    if (await attempt(notify, async () => {
+      const next = await saveProfile({ display_name: name, username, bio });
+      setProfile(next);
+    })) notify('Profile saved.');
+    setSaving(false);
+  };
+
+  const pickAvatar = async (file: File) => {
+    setUploading(true);
+    if (await attempt(notify, async () => {
+      const url = await uploadAvatar(file);
+      const next = await saveProfile({ avatar_url: url });
+      setProfile(next);
+    })) notify('Photo updated.');
+    setUploading(false);
+  };
+
+  return (
+    <form className="fields" onSubmit={save}>
+      <div className="avatar-edit">
+        <div className="avatar big">{profile?.avatar_url ? <img src={profile.avatar_url} alt="Your profile photo" /> : <User />}</div>
+        <div className="row">
+          <button type="button" className="secondary" disabled={uploading} onClick={() => picker.current!.click()}>
+            <Camera /> {uploading ? 'Uploading…' : 'Change photo'}
+          </button>
+          {profile?.avatar_url && (
+            <button type="button" className="text danger" onClick={() => void attempt(notify, async () => setProfile(await removeAvatar()))}>Remove</button>
+          )}
+        </div>
+        <input ref={picker} type="file" hidden accept="image/jpeg,image/png,image/webp"
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void pickAvatar(f); }} />
+      </div>
+      <label>Display name<input value={name} maxLength={100} autoComplete="name" onChange={(e) => setName(e.target.value)} /></label>
+      <label>Username<input value={username} maxLength={30} autoComplete="username" placeholder="yourname" onChange={(e) => setUsername(e.target.value.toLowerCase())} /></label>
+      <label>Bio<textarea rows={3} maxLength={500} value={bio} placeholder="A little about you" onChange={(e) => setBio(e.target.value)} /></label>
+      <button className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button>
+    </form>
+  );
+}
+
+/* ---------- Voice ---------- */
+
+const VOICES = ['Aoede', 'Kore', 'Puck', 'Charon'];
+
+function VoicePage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPrefs: (p: Prefs) => void }) {
+  const readingVoice = prefs.readingVoice ?? DEFAULT_VOICE;
+  const [playing, setPlaying] = useState(false);
+  const player = useRef<AbortController | null>(null);
+  useEffect(() => () => player.current?.abort(), []);
+  const sample = async () => {
+    player.current?.abort();
+    if (playing) return setPlaying(false);
+    const control = player.current = new AbortController();
+    setPlaying(true);
+    await attempt(notify, () => readAloud("Hello, I'm Muxi. This is how I sound when I read an answer to you.", { voice: readingVoice, rate: prefs.readingRate, signal: control.signal }));
+    if (player.current === control) setPlaying(false);
+  };
+  return (
+    <div className="fields">
+      <label>Live voice<select value={prefs.voice ?? 'Aoede'} onChange={(e) => setPrefs({ voice: e.target.value })}>{VOICES.map((v) => <option key={v}>{v}</option>)}</select></label>
+      <label>Live language<select value={prefs.voiceLanguage ?? 'en'} onChange={(e) => setPrefs({ voiceLanguage: e.target.value as 'en' | 'ny' })}><option value="en">English</option><option value="ny">Chichewa</option></select></label>
+      <label>Reading voice<select value={readingVoice} onChange={(e) => setPrefs({ readingVoice: e.target.value })}>{Object.entries(READING_VOICES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+      <label>Reading speed<select value={prefs.readingRate ?? 1} onChange={(e) => setPrefs({ readingRate: Number(e.target.value) })}><option value={0.85}>Slower</option><option value={1}>Normal</option><option value={1.2}>Faster</option></select></label>
+      <button type="button" className="secondary" onClick={() => void sample()}>{playing ? <Square /> : <Volume2 />} {playing ? 'Stop' : 'Hear this voice'}</button>
+      <p className="note">Live voice uses your microphone and can be interrupted at any time. Reading voice reads answers aloud from the chat.</p>
+    </div>
+  );
+}
+
+/* ---------- Personality ---------- */
+
+const PERSONALITIES: [string, string, string][] = [
+  ['balanced', 'Balanced', 'Warm, clear and practical'],
+  ['focus', 'Short and direct', 'Leads with the answer, skips pleasantries'],
+  ['coach', 'Encouraging coach', 'Reflective, helps you see the next step'],
+  ['creative', 'Creative', 'Imaginative, offers unexpected angles'],
+  ['professional', 'Professional', 'Polished, structured and business-ready'],
+];
+
+function PersonalityPage({ prefs, setPrefs }: Common & { prefs: Prefs; setPrefs: (p: Prefs) => void }) {
+  return (
+    <div className="fields">
+      <div className="choice-grid" role="radiogroup" aria-label="Personality">
+        {PERSONALITIES.map(([id, label, hint]) => (
+          <button key={id} type="button" role="radio" aria-checked={(prefs.personality ?? 'balanced') === id}
+            className={(prefs.personality ?? 'balanced') === id ? 'choice on' : 'choice'} onClick={() => setPrefs({ personality: id })}>
+            <strong>{label}</strong><small>{hint}</small>
+            {(prefs.personality ?? 'balanced') === id && <Check className="choice-tick" />}
+          </button>
+        ))}
+      </div>
+      <label className="switch">Use memory in chats
+        <input type="checkbox" role="switch" checked={prefs.memoryEnabled !== false} onChange={(e) => setPrefs({ memoryEnabled: e.target.checked })} />
+      </label>
+      <p className="note">Personality changes how Muxi writes and speaks. Memory lets Muxi recall facts you asked it to remember.</p>
+    </div>
+  );
+}
+
+/* ---------- Appearance ---------- */
+
+const THEMES: [Appearance['theme'] & string, string, string][] = [
+  ['midnight', 'Midnight', 'Deep blue and violet'],
+  ['aurora', 'Aurora', 'Teal and emerald glow'],
+  ['dawn', 'Dawn', 'Warm rose and amber'],
+];
+const ACCENTS: [Appearance['accent'] & string, string][] = [
+  ['indigo', 'Indigo'], ['violet', 'Violet'], ['teal', 'Teal'], ['rose', 'Rose'],
+];
+
+function AppearancePage({ prefs, setPrefs }: Common & { prefs: Prefs; setPrefs: (p: Prefs) => void }) {
+  const look = prefs.appearance ?? {};
+  const patch = (next: Partial<Appearance>) => setPrefs({ appearance: { ...look, ...next } });
+  return (
+    <div className="fields">
+      <div className="choice-grid" role="radiogroup" aria-label="Theme">
+        {THEMES.map(([id, label, hint]) => (
+          <button key={id} type="button" role="radio" aria-checked={(look.theme ?? 'midnight') === id}
+            className={(look.theme ?? 'midnight') === id ? 'choice on' : 'choice'} onClick={() => patch({ theme: id })}>
+            <span className={`swatch theme-${id}`} aria-hidden="true" />
+            <strong>{label}</strong><small>{hint}</small>
+            {(look.theme ?? 'midnight') === id && <Check className="choice-tick" />}
+          </button>
+        ))}
+      </div>
+      <div className="field">Accent colour
+        <div className="accent-row" role="radiogroup" aria-label="Accent colour">
+          {ACCENTS.map(([id, label]) => (
+            <button key={id} type="button" role="radio" aria-checked={(look.accent ?? 'indigo') === id} aria-label={label}
+              className={`accent accent-${id}${(look.accent ?? 'indigo') === id ? ' on' : ''}`} onClick={() => patch({ accent: id })}>
+              {(look.accent ?? 'indigo') === id && <Check />}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label>Text size
+        <select value={look.fontScale ?? 1} onChange={(e) => patch({ fontScale: Number(e.target.value) })}>
+          <option value={0.9}>Compact</option><option value={1}>Default</option><option value={1.1}>Large</option><option value={1.2}>Extra large</option>
+        </select>
+      </label>
+      <label className="switch">Reduce motion
+        <input type="checkbox" role="switch" checked={Boolean(look.reduceMotion)} onChange={(e) => patch({ reduceMotion: e.target.checked })} />
+      </label>
+    </div>
+  );
+}
+
+/* ---------- Integrations ---------- */
+
+function IntegrationsPage({ notify }: Common) {
+  const [google, setGoogle] = useState<{ connected: boolean; email?: string }>({ connected: false });
+  const [connecting, setConnecting] = useState(false);
+  useEffect(() => { void googleStatus().then((v) => setGoogle({ connected: v.connected, email: v.connection?.email })).catch(() => {}); }, []);
+  const connect = async () => {
+    setConnecting(true);
+    try { const { url } = await googleStart(); window.location.assign(url); }
+    catch { notify('Google connection could not be started.'); setConnecting(false); }
+  };
+  return (
+    <div className="fields">
+      <div className="integration-card">
+        <div className="integration-head"><span className="settings-icon"><Cloud /></span><div><strong>Google</strong><small>Calendar, Gmail, Drive and Sheets</small></div></div>
+        <p className="note">{google.connected ? `Connected${google.email ? ` as ${google.email}` : ''}. Muxi can read these with your approval.` : 'Connect Google to let Muxi read your calendar, Gmail, Drive and Sheets with your approval.'}</p>
+        <button className="secondary" disabled={connecting} onClick={() => void connect()}>{connecting ? 'Opening Google…' : google.connected ? 'Reconnect Google' : 'Connect Google'}</button>
+      </div>
+      <p className="note">Muxi only reads what you approve. Tokens are stored encrypted on the server and never sent to the app.</p>
+    </div>
+  );
+}
+
+/* ---------- About ---------- */
+
+function AboutPage() {
+  return (
+    <div className="fields about">
+      <div className="about-hero">
+        <div className="about-mark"><Sparkles /></div>
+        <h2>Muxi</h2>
+        <p>Version 1.0.0</p>
+      </div>
+      <p className="note">Muxi is a personal AI assistant by Omux VI. It chats, searches the web, reads files, remembers what matters and talks with you by voice.</p>
+      <ul className="about-list">
+        <li><strong>Chat</strong><span>Streaming answers with sources and file reading</span></li>
+        <li><strong>Voice</strong><span>Live conversation you can interrupt, plus read-aloud</span></li>
+        <li><strong>Memory</strong><span>Facts you approve, editable and clearable</span></li>
+        <li><strong>Tools</strong><span>Web search, tasks, memory and Google integrations</span></li>
+        <li><strong>Privacy</strong><span>Your data stays in your account and can be exported or deleted</span></li>
+      </ul>
+      <p className="note">Built by the Omux VI engineering team.</p>
+    </div>
+  );
+}
+
+/* ---------- Privacy ---------- */
+
+function PrivacyPage({ notify, email }: Common & { email: string }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const [password, setPassword] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  return (
+    <div className="fields">
+      <p className="note">Your chats, files and memories are private to your account. You can take them with you or remove them at any time.</p>
+      <button className="secondary" disabled={exporting} onClick={async () => {
+        setExporting(true);
+        if (await attempt(notify, exportData)) notify('Your data export was downloaded.');
+        setExporting(false);
+      }}><Download /> {exporting ? 'Preparing export…' : 'Download my data'}</button>
+      <button className="text danger" onClick={() => { if (confirm('Delete all chats and messages? This cannot be undone.')) void attempt(notify, deleteAllChats); }}>Delete all chats</button>
+      <button className="text danger" onClick={() => { if (confirm('Clear every memory? This cannot be undone.')) void attempt(notify, clearMemories); }}>Clear all memories</button>
+      <hr />
+      <p className="note">Signed in as {email}</p>
+      <button className="secondary" onClick={() => supabase.auth.signOut({ scope: 'local' })}><LogOut /> Sign out</button>
+      {typed === null ? <button className="text danger" onClick={() => { setPassword(''); setTyped(''); }}>Delete account</button> : (
+        <form className="danger-zone" onSubmit={async (e) => {
+          e.preventDefault(); setDeleting(true);
+          if (await attempt(notify, () => deleteAccount(password))) setTyped(null);
+          setDeleting(false);
+        }}>
+          <label>This permanently deletes your chats, files and memory. Type DELETE and enter your password to confirm.
+            <input value={typed} autoFocus autoCapitalize="characters" onChange={(e) => setTyped(e.target.value)} />
+            <input type="password" autoComplete="current-password" aria-label="Password" placeholder="Your password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          <div className="row"><button className="primary danger" disabled={typed !== 'DELETE' || !password || deleting}>{deleting ? 'Deleting…' : 'Delete account'}</button><button type="button" className="text" onClick={() => { setTyped(null); setPassword(''); }}>Cancel</button></div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Memory / Tasks / Files / Agents ---------- */
+
+function MemoryPage({ notify, prefs }: Common & { prefs: Prefs }) {
+  const { rows, loaded, reload } = useTable<Memory>('memories', () => supabase.from('memories').select('id,content,memory_value,pinned').order('pinned', { ascending: false }).order('created_at', { ascending: false }));
+  const change = (work: () => Promise<unknown>) => attempt(notify, async () => { await work(); await reload(); });
+  return <>
+    {prefs.memoryEnabled === false && <p className="note">Memory is turned off in Personality, so Muxi will not use these.</p>}
+    <AddLine label="Something Muxi should remember" onAdd={(content) => change(async () => ok(await supabase.from('memories').insert({ user_id: await userId(), content, memory_value: content }).select()))} />
+    {loaded && !rows.length && <p className="empty">Muxi has not saved anything about you.</p>}
+    <ul className="list">{rows.map((m) => {
+      const text = m.content || m.memory_value;
+      return <li key={m.id}>
+        <span className="main">{text}</span>
+        <button className="icon" aria-label={m.pinned ? `Unpin ${text}` : `Pin ${text}`} onClick={() => change(async () => ok(await supabase.from('memories').update({ pinned: !m.pinned }).eq('id', m.id).select()))}>{m.pinned ? <PinOff /> : <Pin />}</button>
+        <button className="icon" aria-label={`Forget ${text}`} onClick={() => change(async () => ok(await supabase.from('memories').delete().eq('id', m.id).select()))}><Trash2 /></button>
+      </li>;
+    })}</ul>
+  </>;
+}
+
+function TasksPage({ notify }: Common) {
+  const { rows, loaded, reload } = useTable<Task>('tasks', () => supabase.from('tasks').select('id,title,status').order('created_at', { ascending: false }).limit(200));
+  const change = (work: () => Promise<unknown>) => attempt(notify, async () => { await work(); await reload(); });
+  const open = rows.filter((t) => t.status !== 'completed');
+  const done = rows.filter((t) => t.status === 'completed');
+  return <>
+    <AddLine label="Add a task" onAdd={(title) => change(async () => ok(await supabase.from('tasks').insert({ user_id: await userId(), title }).select()))} />
+    {loaded && !rows.length && <p className="empty">Nothing to do yet. You can also ask Muxi to add a task.</p>}
+    <ul className="list">{[...open, ...done].map((t) => {
+      const complete = t.status === 'completed';
+      return <li key={t.id} className={complete ? 'done' : ''}>
+        <button className="tick" role="checkbox" aria-checked={complete} aria-label={t.title} onClick={() => change(async () => ok(await supabase.from('tasks').update({ status: complete ? 'queued' : 'completed' }).eq('id', t.id).select()))}>{complete && <Check />}</button>
+        <span className="main">{t.title}</span>
+        <button className="icon" aria-label={`Delete ${t.title}`} onClick={() => change(async () => ok(await supabase.from('tasks').delete().eq('id', t.id).select()))}><Trash2 /></button>
+      </li>;
+    })}</ul>
+  </>;
+}
+
+function FilesPage({ notify }: Common) {
+  const { rows, loaded, reload } = useTable<StoredFile>('stored_files', () => supabase.from('stored_files').select('id,object_path,original_filename,content_type,file_size,created_at').order('created_at', { ascending: false }));
+  const size = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+  const open = (f: StoredFile) => {
+    const native = Capacitor.isNativePlatform();
+    const tab = native ? null : window.open('', '_blank');
+    void attempt(notify, async () => {
+      try { const url = await openFile(f.object_path); if (tab) tab.location.href = url; else if (native) window.open(url, '_blank'); else location.href = url; } catch (e) { tab?.close(); throw e; }
+    });
+  };
+  return <>
+    {loaded && !rows.length && <p className="empty">Files you attach to a chat are kept here.</p>}
+    <ul className="list">{rows.map((f) => (
+      <li key={f.id}>
+        <button className="main link" onClick={() => open(f)}>{f.original_filename}<small>{size(f.file_size)}, {new Date(f.created_at).toLocaleDateString()}</small></button>
+        <button className="icon" aria-label={`Delete ${f.original_filename}`} onClick={() => { if (confirm(`Delete ${f.original_filename}? Chats will no longer be able to read it.`)) void attempt(notify, async () => { await removeFile(f); await reload(); }); }}><Trash2 /></button>
+      </li>
+    ))}</ul>
+  </>;
+}
+
+function AgentsPage({ notify, agents, active, reload, onUse }: Common & { agents: Agent[]; active: Agent | undefined; reload: () => Promise<void>; onUse: (a: Agent) => void }) {
+  const [edit, setEdit] = useState<Partial<Agent> | null>(null);
+  if (edit) {
+    const save = async (e: FormEvent) => {
+      e.preventDefault();
+      const values = { name: edit.name!.trim(), description: edit.description?.trim() ?? '', instructions: edit.instructions!.trim() };
+      if (await attempt(notify, async () => {
+        ok(edit.id ? await supabase.from('agents').update(values).eq('id', edit.id).select() : await supabase.from('agents').insert({ ...values, user_id: await userId() }).select());
+        await reload();
+      })) setEdit(null);
+    };
+    return <form className="fields" onSubmit={save}>
+      <label>Name<input value={edit.name ?? ''} maxLength={60} required autoFocus onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></label>
+      <label>What it is for<input value={edit.description ?? ''} maxLength={160} onChange={(e) => setEdit({ ...edit, description: e.target.value })} /></label>
+      <label>Instructions<textarea rows={7} value={edit.instructions ?? ''} maxLength={6000} required placeholder="How should this agent behave?" onChange={(e) => setEdit({ ...edit, instructions: e.target.value })} /></label>
+      <div className="row"><button className="primary">Save agent</button><button type="button" className="text" onClick={() => setEdit(null)}>Cancel</button></div>
+    </form>;
+  }
+  return <>
+    <ul className="list">{agents.map((a) => (
+      <li key={a.id}>
+        <button className="main link" aria-current={a.id === active?.id} onClick={() => onUse(a)}>{a.name}<small>{a.description}</small></button>
+        {a.id === active?.id && <Check className="current" aria-hidden="true" />}
+        <button className="icon" aria-label={`Edit ${a.name}`} onClick={() => setEdit(a)}><Pencil /></button>
+        {!a.is_default && <button className="icon" aria-label={`Delete ${a.name}`} onClick={() => { if (confirm(`Delete ${a.name}?`)) void attempt(notify, async () => { ok(await supabase.from('agents').delete().eq('id', a.id).select()); await reload(); }); }}><Trash2 /></button>}
+      </li>
+    ))}</ul>
+    <button className="secondary" onClick={() => setEdit({})}><Plus /> New agent</button>
+  </>;
+}
+
+/* ---------- Shell ---------- */
+
+const TITLES: Record<SettingsPage, string> = {
+  hub: 'Settings', profile: 'Profile', voice: 'Voice', personality: 'Personality', appearance: 'Appearance',
+  integrations: 'Integrations', about: 'About', privacy: 'Privacy', support: 'Support & Services',
+  memory: 'Memory', tasks: 'Tasks', files: 'Files', agents: 'Agents',
+};
+
+export default function Settings(props: Props) {
+  const { page, onPage, onClose, notify, prefs, setPrefs, email, agents, active, reloadAgents, onUse } = props;
+  const body: ReactNode = (() => {
+    switch (page) {
+      case 'hub': return <Hub notify={notify} onPage={onPage} email={email} onClose={onClose} />;
+      case 'profile': return <ProfilePage notify={notify} />;
+      case 'voice': return <VoicePage notify={notify} prefs={prefs} setPrefs={setPrefs} />;
+      case 'personality': return <PersonalityPage notify={notify} prefs={prefs} setPrefs={setPrefs} />;
+      case 'appearance': return <AppearancePage notify={notify} prefs={prefs} setPrefs={setPrefs} />;
+      case 'integrations': return <IntegrationsPage notify={notify} />;
+      case 'about': return <AboutPage />;
+      case 'privacy': return <PrivacyPage notify={notify} email={email} />;
+      case 'support': return <Support notify={notify} />;
+      case 'memory': return <MemoryPage notify={notify} prefs={prefs} />;
+      case 'tasks': return <TasksPage notify={notify} />;
+      case 'files': return <FilesPage notify={notify} />;
+      case 'agents': return <AgentsPage notify={notify} agents={agents} active={active} reload={reloadAgents} onUse={onUse} />;
+    }
+  })();
+  return (
+    <div className="settings-page" role="dialog" aria-modal="true" aria-label={TITLES[page]}>
+      <header>
+        {page === 'hub'
+          ? <h1>Settings</h1>
+          : <button className="icon" aria-label="Back to settings" onClick={() => onPage('hub')}><ArrowLeft /></button>}
+        {page !== 'hub' && <h1>{TITLES[page]}</h1>}
+        <button className="icon" aria-label="Close settings" onClick={() => onClose()}><X /></button>
+      </header>
+      <div className="settings-body">{body}</div>
+    </div>
+  );
+}
