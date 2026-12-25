@@ -1,7 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { CheckCircle2, LifeBuoy, Send } from 'lucide-react';
-import { createSupportTicket, listSupportTickets } from '../lib/api';
+import { createSupportTicket } from '../lib/api';
+import { supabase } from '../lib/supabase';
 import type { SupportTicket } from '../lib/types';
+import { useTable } from '../lib/useTable';
 
 const CATEGORIES: [string, string][] = [
   ['general', 'General question'], ['bug', 'Something is broken'], ['account', 'Account or sign-in'],
@@ -10,19 +12,13 @@ const CATEGORIES: [string, string][] = [
 const STATUS_LABEL: Record<string, string> = { open: 'Open', in_progress: 'In progress', resolved: 'Resolved', closed: 'Closed' };
 
 export default function Support({ notify }: { notify: (t: string) => void }) {
-  const [tickets, setTickets] = useState<SupportTicket[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const { rows: tickets, loaded, reload } = useTable<SupportTicket>('support_tickets', () =>
+    supabase.from('support_tickets').select('id,subject,category,message,status,priority,created_at,updated_at').order('created_at', { ascending: false }).limit(100));
   const [subject, setSubject] = useState('');
   const [category, setCategory] = useState('general');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
-
-  const load = async () => {
-    try { setTickets(await listSupportTickets()); } catch { notify('Your support requests could not be loaded.'); }
-    setLoaded(true);
-  };
-  useEffect(() => { void load(); }, []);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -33,7 +29,7 @@ export default function Support({ notify }: { notify: (t: string) => void }) {
       setSubject(''); setMessage(''); setCategory('general');
       setSent(true);
       notify('Your request was sent to support.');
-      await load();
+      await reload();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Your request could not be sent. Please try again.');
     } finally {

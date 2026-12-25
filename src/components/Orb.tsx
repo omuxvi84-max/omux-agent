@@ -63,7 +63,7 @@ export default function Orb({ state, energy }: { state: LiveState; energy: () =>
     el.width = el.height = Math.round(el.clientWidth * Math.min(1.5, devicePixelRatio));
     gl.viewport(0, 0, el.width, el.height);
     gl.uniform2f(at.size, el.width, el.height);
-    el.parentElement!.dataset.drawn = '';
+    if (el.parentElement) el.parentElement.dataset.drawn = '';
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     let [time, e, awake, muxi, before, frame] = [4, 0, 0, 0, performance.now(), 0];
     const draw = (now: number) => {

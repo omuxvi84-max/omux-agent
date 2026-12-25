@@ -78,11 +78,11 @@ export function useChat(notify: (text: string) => void) {
 
   const run = useCallback(async (request: ChatRequest, placeholders: Message[]): Promise<boolean> => {
     let key = viewRef.current.key;
-    if (aborts.current.has(key)) return false;
+    if (aborts.current.has(key) || !placeholders.length) return false;
     const control = new AbortController();
     aborts.current.set(key, control);
     syncStreams();
-    const temporary = placeholders.at(-1)!.id;
+    const temporary = placeholders[placeholders.length - 1].id;
     let answer = '';
     const shown = () => viewRef.current.key === key;
     const show = (change: (now: Message[]) => Message[]) => { if (shown()) setMessages(change); };
@@ -107,7 +107,7 @@ export function useChat(notify: (text: string) => void) {
             syncStreams();
           }
         } else if (e.type === 'delta') {
-          partial.current.set(answer, partial.current.get(answer) + e.text);
+          partial.current.set(answer, (partial.current.get(answer) ?? '') + e.text);
           if (shown()) setStatus('');
           frame.current ||= requestAnimationFrame(flush);
         } else if (e.type === 'status' || e.type === 'tool') {

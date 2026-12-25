@@ -106,6 +106,23 @@ describe('edge function controls', () => {
     expect(speech).toContain("bucket_name: 'speech', max_per_minute: 40");
   });
 
+  it('connects every client gateway call to a muxi route', () => {
+    const calls = [...clientApi.matchAll(/gateway\('([^']+)', '([A-Z]+)'/g)];
+    expect(calls.map(([, path, method]) => `${method} ${path}`)).toEqual([
+      'GET models', 'POST chat', 'GET google-status', 'GET google-start', 'DELETE google',
+      'POST live', 'DELETE account', 'GET export',
+    ]);
+    for (const [, path, method] of calls) {
+      expect(gateway).toContain(`route === '${method} ${path}'`);
+    }
+  });
+
+  it('runs every tool the model is allowed to call', () => {
+    for (const name of ['web_search', 'youtube_search', 'threat_lookup', 'read_url', 'propose_memory', 'create_task', 'list_tasks', 'google_calendar', 'google_gmail', 'google_drive', 'google_sheets']) {
+      expect(gateway).toContain(`name === '${name}'`);
+    }
+  });
+
   it('exposes export and re-authenticated deletion to the client', () => {
     expect(gateway).toContain("if (route === 'GET export')");
     expect(gateway).toContain("body.confirm !== 'DELETE'");

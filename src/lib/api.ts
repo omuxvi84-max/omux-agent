@@ -75,7 +75,8 @@ export async function listModels() {
 
 export async function streamChat(request: ChatRequest, onEvent: (e: ChatEvent) => void, signal: AbortSignal) {
   const res = await gateway('chat', 'POST', { ...request, timezone: timezone() }, signal);
-  const reader = res.body!.getReader();
+  if (!res.body) throw new Error('Muxi could not be reached. Check your connection and try again.');
+  const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
   let finished = false;
@@ -84,10 +85,12 @@ export async function streamChat(request: ChatRequest, onEvent: (e: ChatEvent) =
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split('\n');
-    buffer = lines.pop()!;
+    buffer = lines.pop() ?? '';
     for (const line of lines) {
       if (!line.startsWith('data:')) continue;
-      const event = JSON.parse(line.slice(5)) as ChatEvent;
+      let event: ChatEvent;
+      try { event = JSON.parse(line.slice(5)) as ChatEvent; } catch { continue; }
+      if (!event || typeof event !== 'object' || typeof event.type !== 'string') continue;
       finished ||= event.type === 'done' || event.type === 'error';
       onEvent(event);
     }
