@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as Native } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { ArrowDown, Bot, Brain, CheckSquare, Folder, MessageCirclePlus, MoreHorizontal, Pencil, Pin, PinOff, Search, Settings, Trash2 } from 'lucide-react';
+import { ArrowDown, Bell, MessageCirclePlus, MoreHorizontal, Pencil, Pin, PinOff, Search, Settings as Gear, Trash2 } from 'lucide-react';
 import Composer from './components/Composer';
 import Logo from './components/Logo';
 import MessageItem from './components/MessageItem';
-import Panels, { type PanelName } from './components/Panels';
+import Notifications from './components/Notifications';
+import Onboarding from './components/Onboarding';
+import Settings, { type SettingsPage } from './components/Settings';
+import Splash from './components/Splash';
 import Voice from './components/Voice';
-import { ok, savePrefs } from './lib/api';
+import { getProfile, ok, savePrefs } from './lib/api';
 import { readAloud, spoken } from './lib/speech';
 import { supabase } from './lib/supabase';
 import type { Agent, Approval, Conversation, Message, Prefs } from './lib/types';
 import { useChat } from './lib/useChat';
 import { useTable } from './lib/useTable';
-
-const NAV: [PanelName, string, typeof Bot][] = [['agents', 'Agents', Bot], ['memory', 'Memory', Brain], ['tasks', 'Tasks', CheckSquare], ['files', 'Files', Folder], ['settings', 'Settings', Settings]];
 
 export default function App() {
   const [toast, setToast] = useState('');
@@ -26,7 +27,6 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(''), 5000);
   }, []);
 
-  // A popover sits in the top layer, so messages stay visible over open sheets.
   useEffect(() => { const box = toastBox.current!; box.hidePopover(); if (toast) box.showPopover(); }, [toast]);
 
   const chat = useChat(notify);
@@ -34,18 +34,37 @@ export default function App() {
   const agents = useTable<Agent>('agents', () => supabase.from('agents').select('id,name,description,instructions,is_default,icon').order('is_default', { ascending: false }).order('created_at'));
   const approvals = useTable<Approval>('approvals', () => supabase.from('approvals').select('id,summary,tool_id,status').eq('status', 'pending').eq('tool_id', 'save_memory').order('created_at'));
   const stored = useTable<{ tools: Prefs }>('preferences', () => supabase.from('preferences').select('tools'));
+  const notifications = useTable<{ id: string; read_at: string | null }>('notifications', () => supabase.from('notifications').select('id,read_at').order('created_at', { ascending: false }).limit(200));
 
-  const [local, setLocal] = useState<Prefs>({}); // applied at once, before the server answers
+  const [local, setLocal] = useState<Prefs>({});
   const prefs = useMemo<Prefs>(() => ({ ...stored.rows[0]?.tools, ...local }), [stored.rows, local]);
   const setPrefs = useCallback((patch: Prefs) => {
     setLocal((now) => ({ ...now, ...patch }));
     savePrefs(patch).catch(() => notify('That setting could not be saved.'));
   }, [notify]);
 
+  // Appearance is applied to the document so every screen follows it.
+  useEffect(() => {
+    const look = prefs.appearance ?? {};
+    const root = document.documentElement;
+    root.dataset.theme = look.theme ?? 'midnight';
+    root.dataset.accent = look.accent ?? 'indigo';
+    root.style.setProperty('--font-scale', String(look.fontScale ?? 1));
+    root.dataset.reduceMotion = look.reduceMotion ? 'true' : 'false';
+  }, [prefs.appearance]);
+
   const [email, setEmail] = useState('');
-  useEffect(() => { void supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user.email ?? '')); }, []);
+  const [profile, setProfile] = useState<{ display_name: string | null; onboarded_at: string | null } | null>(null);
+  const [profileLoaded, setProfileLoaded] = useState(false);
+  useEffect(() => {
+    void supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user.email ?? ''));
+    void getProfile().then((p) => setProfile(p ? { display_name: p.display_name, onboarded_at: p.onboarded_at } : null))
+      .catch(() => setProfile(null)).finally(() => setProfileLoaded(true));
+  }, []);
+
   const [drawer, setDrawer] = useState(false);
-  const [panel, setPanel] = useState<PanelName | null>(null);
+  const [settings, setSettings] = useState<SettingsPage | null>(null);
+  const [notifs, setNotifs] = useState(false);
   const [voice, setVoice] = useState(false);
   const [think, setThink] = useState(false);
   const [search, setSearch] = useState(false);
@@ -63,9 +82,9 @@ export default function App() {
 
   const current = conversations.rows.find((c) => c.id === chat.conversationId);
   const fallback = agents.rows.find((a) => a.id === prefs.activeAgentId) ?? agents.rows.find((a) => a.is_default);
-  // An existing chat keeps the agent it started with.
   const agent = chat.conversationId ? agents.rows.find((a) => a.id === current?.agent_id) : fallback;
   const name = agent && !agent.is_default ? agent.name : 'Muxi';
+  const unread = notifications.rows.filter((n) => !n.read_at).length;
 
   const reader = useRef<AbortController | null>(null);
   const hush = useCallback(() => { reader.current?.abort(); reader.current = null; setReading(null); }, []);
@@ -84,11 +103,11 @@ export default function App() {
     if (reader.current === control) hush();
   }, [hush, notify, readingId, readingRate, readingVoice]);
 
-  // Android back button: close whatever is on top, then leave.
   const back = useRef<() => boolean>(() => false);
   back.current = () => {
     if (voice) setVoice(false);
-    else if (panel) setPanel(null);
+    else if (notifs) setNotifs(false);
+    else if (settings) setSettings(settings === 'hub' ? null : 'hub');
     else if (drawer) setDrawer(false);
     else if (chat.conversationId) open(null);
     else return false;
@@ -100,7 +119,6 @@ export default function App() {
     return () => { void listener.then((l) => l.remove()); };
   }, []);
 
-  // Stay at the newest message unless the user has scrolled up to read.
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const [away, setAway] = useState(false);
@@ -131,9 +149,17 @@ export default function App() {
   const shown = conversations.rows.filter((c) => c.title.toLowerCase().includes(filter.trim().toLowerCase()));
   const empty = !chat.messages.length && !chat.loading;
 
+  // Splash until the session and profile are known; onboarding for new accounts.
+  const ready = profileLoaded && stored.loaded;
+  if (!ready) return <Splash ready={false} />;
+  if (!profile?.onboarded_at && prefs.onboardingDone !== true) {
+    return <Onboarding name={profile?.display_name ?? email.split('@')[0] ?? 'there'} onDone={() => { setProfile((p) => ({ display_name: p?.display_name ?? null, onboarded_at: new Date().toISOString() })); setLocal((n) => ({ ...n, onboardingDone: true })); }} />;
+  }
+
   return (
     <div className="app">
-      <aside className={drawer ? 'drawer open' : 'drawer'} aria-label="Chats and tools">
+      <Splash ready={ready} />
+      <aside className={drawer ? 'drawer open' : 'drawer'} aria-label="Chat sessions">
         <div className="brand"><Logo size={26} /> Muxi</div>
         <button className="secondary" onClick={() => open(null)}><MessageCirclePlus /> New chat</button>
         <label className="search"><Search /><input type="search" aria-label="Search chats" placeholder="Search chats" value={filter} onChange={(e) => setFilter(e.target.value)} /></label>
@@ -151,7 +177,6 @@ export default function App() {
           ))}
           {conversations.loaded && !shown.length && <li className="empty">{filter ? 'No chats match.' : 'Your chats will appear here.'}</li>}
         </ul>
-        <nav>{NAV.map(([id, label, Icon]) => <button key={id} onClick={() => { setDrawer(false); setPanel(id); }}><Icon /> {label}</button>)}</nav>
       </aside>
       {drawer && <button className="scrim" aria-label="Close menu" onClick={() => setDrawer(false)} />}
 
@@ -160,6 +185,10 @@ export default function App() {
           <button className="icon burger" aria-label="Open menu" onClick={() => setDrawer(true)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M8 6h12M4 12h12M4 18h8" /></svg></button>
           <h1>{current?.title ?? 'New chat'}</h1>
           <button className="icon" aria-label="New chat" onClick={() => open(null)}><MessageCirclePlus /></button>
+          <button className="icon bell" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} onClick={() => setNotifs(true)}>
+            <Bell />{unread > 0 && <span className="badge-count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
+          </button>
+          <button className="icon" aria-label="Settings" onClick={() => setSettings('hub')}><Gear /></button>
         </header>
         <div className="scroller" ref={scroller} onScroll={(e) => {
           const el = e.currentTarget;
@@ -190,8 +219,9 @@ export default function App() {
           onSend={(text, files) => { hush(); pinned.current = true; return chat.send(text, files, { think, search, agentId: fallback?.id ?? null }); }} />
       </main>
 
-      {panel && <Panels name={panel} onClose={() => setPanel(null)} {...{ notify, prefs, setPrefs, email }} agents={agents.rows} active={fallback} reloadAgents={agents.reload}
-        onUse={(a) => { setPrefs({ activeAgentId: a.id }); setPanel(null); open(null); }} />}
+      {settings && <Settings page={settings} onPage={setSettings} onClose={() => setSettings(null)} {...{ notify, prefs, setPrefs, email }} agents={agents.rows} active={fallback} reloadAgents={agents.reload}
+        onUse={(a) => { setPrefs({ activeAgentId: a.id }); setSettings(null); open(null); }} />}
+      {notifs && <Notifications onClose={() => setNotifs(false)} notify={notify} />}
       {voice && <Voice language={prefs.voiceLanguage ?? 'en'} setLanguage={(voiceLanguage) => setPrefs({ voiceLanguage })} conversationId={chat.conversationId} agentId={agent?.id ?? null}
         onTurn={(user, muxi) => chat.addSpoken(user, muxi, agent?.id ?? null)} onClose={() => setVoice(false)} />}
       <div className="toast" role="status" popover="manual" ref={toastBox}>{toast && <p>{toast}</p>}</div>
