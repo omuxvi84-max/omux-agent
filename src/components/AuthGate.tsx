@@ -1,21 +1,30 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { App as Native } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { Eye, EyeOff } from 'lucide-react';
+import { ArrowLeft, Check, Eye, EyeOff, Mail, Lock, User } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { friendlyAuthError, passwordStrength, validEmail, validUsername } from '../lib/validation';
 import Logo from './Logo';
 
 type Mode = 'signin' | 'signup' | 'forgot' | 'reset';
-const TITLE: Record<Mode, string> = { signin: 'Welcome back', signup: 'Create your account', forgot: 'Reset your password', reset: 'Choose a new password' };
-const ACTION: Record<Mode, string> = { signin: 'Sign in', signup: 'Create account', forgot: 'Email me a link', reset: 'Save password' };
+const TITLE: Record<Mode, string> = {
+  signin: 'Welcome back', signup: 'Create your account', forgot: 'Reset your password', reset: 'Choose a new password',
+};
+const ACTION: Record<Mode, string> = {
+  signin: 'Sign in', signup: 'Create account', forgot: 'Email me a link', reset: 'Save password',
+};
 
 export default function AuthGate({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [mode, setMode] = useState<Mode>('signin');
+  const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
   const [show, setShow] = useState(false);
+  const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
 
@@ -26,7 +35,6 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       if (event === 'PASSWORD_RECOVERY') setMode('reset');
       if (event === 'SIGNED_OUT') setMode('signin');
     });
-    // Password-reset emails open the Android app through omux://
     const link = Capacitor.isNativePlatform() ? Native.addListener('appUrlOpen', async ({ url }) => {
       const params = new URLSearchParams(url.split('#')[1] ?? '');
       const access_token = params.get('access_token');
@@ -39,61 +47,137 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     return () => { data.subscription.unsubscribe(); void link?.then((l) => l.remove()); };
   }, []);
 
+  const strength = useMemo(() => passwordStrength(password), [password]);
+
   if (session === undefined) return <div className="auth"><Logo size={52} /></div>;
   if (session && mode !== 'reset') return <div key={session.user.id} className="contents">{children}</div>;
 
-  const go = (next: Mode) => { setMode(next); setNote(null); setPassword(''); };
+  const go = (next: Mode) => { setMode(next); setNote(null); setPassword(''); setConfirm(''); setShow(false); };
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setBusy(true);
     setNote(null);
+    if (mode === 'signup') {
+      if (!validEmail(email)) return setNote({ text: 'Enter a valid email address.', bad: true });
+      if (username && !validUsername(username)) return setNote({ text: 'Username: 3-30 characters, letters, numbers and underscores.', bad: true });
+      if (password.length < 8) return setNote({ text: 'Use at least 8 characters for your password.', bad: true });
+      if (password !== confirm) return setNote({ text: 'The two passwords do not match.', bad: true });
+      if (!agree) return setNote({ text: 'Please accept the Terms and Privacy Policy to continue.', bad: true });
+    }
+    if (mode === 'reset' && password !== confirm) return setNote({ text: 'The two passwords do not match.', bad: true });
+    setBusy(true);
     try {
       if (mode === 'signin') {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (error) throw error;
       } else if (mode === 'signup') {
-        const { data, error } = await supabase.auth.signUp({ email, password });
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(), password,
+          options: { data: { full_name: name.trim(), username: username.trim().toLowerCase() || undefined } },
+        });
         if (error) throw error;
         if (!data.session) setNote({ text: 'Check your email to confirm your account, then sign in.', bad: false });
       } else if (mode === 'forgot') {
-        const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: Capacitor.isNativePlatform() ? 'omux://reset' : location.origin });
+        if (!validEmail(email)) return setNote({ text: 'Enter a valid email address.', bad: true });
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: Capacitor.isNativePlatform() ? 'omux://reset' : location.origin,
+        });
         if (error) throw error;
         setNote({ text: 'If that email has an account, a reset link is on its way.', bad: false });
       } else {
         const { error } = await supabase.auth.updateUser({ password });
         if (error) throw error;
         setMode('signin');
-        setPassword('');
+        setPassword(''); setConfirm('');
+        setNote({ text: 'Password saved. Sign in with your new password.', bad: false });
       }
     } catch (error) {
-      const text = error instanceof Error ? error.message : '';
-      setNote({ text: text === 'Invalid login credentials' ? 'That email and password do not match.' : /fetch/i.test(text) ? 'Could not connect. Check your internet and try again.' : text || 'Something went wrong. Please try again.', bad: true });
+      setNote({ text: friendlyAuthError(error instanceof Error ? error.message : ''), bad: true });
     } finally {
       setBusy(false);
     }
   };
 
+  const signup = mode === 'signup';
   return (
     <div className="auth">
-      <form onSubmit={submit}>
-        <Logo size={52} />
+      <form onSubmit={submit} noValidate>
+        <div className="auth-brand"><Logo size={46} /><span>Muxi</span></div>
         <h1>{TITLE[mode]}</h1>
-        {mode !== 'reset' && (
-          <label>Email<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+        <p className="auth-sub">
+          {mode === 'signin' && 'Sign in to continue your conversations.'}
+          {signup && 'A few details and you are ready to chat.'}
+          {mode === 'forgot' && 'We will email you a secure link to reset it.'}
+          {mode === 'reset' && 'Pick a strong password you have not used before.'}
+        </p>
+
+        {signup && (
+          <>
+            <label className="field">Full name
+              <span className="input-wrap"><User /><input value={name} maxLength={100} autoComplete="name" placeholder="Your name" onChange={(e) => setName(e.target.value)} /></span>
+            </label>
+            <label className="field">Username <small>optional</small>
+              <span className="input-wrap"><User /><input value={username} maxLength={30} autoComplete="username" placeholder="yourname" onChange={(e) => setUsername(e.target.value.toLowerCase())} /></span>
+            </label>
+          </>
         )}
-        {mode !== 'forgot' && (
-          <label>{mode === 'reset' ? 'New password' : 'Password'}
-            <span className="password">
-              <input type={show ? 'text' : 'password'} autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} minLength={mode === 'signin' ? undefined : 8} value={password} onChange={(e) => setPassword(e.target.value)} required />
-              <button type="button" className="icon" aria-label={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)}>{show ? <EyeOff /> : <Eye />}</button>
-            </span>
-            {(mode === 'signup' || mode === 'reset') && <small>At least 8 characters</small>}
+
+        {mode !== 'reset' && (
+          <label className="field">Email
+            <span className="input-wrap"><Mail /><input type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required /></span>
           </label>
         )}
+
+        {mode !== 'forgot' && (
+          <label className="field">{mode === 'reset' ? 'New password' : 'Password'}
+            <span className="input-wrap"><Lock />
+              <input type={show ? 'text' : 'password'} autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                placeholder={mode === 'signin' ? 'Your password' : 'At least 8 characters'}
+                minLength={mode === 'signin' ? undefined : 8} value={password} onChange={(e) => setPassword(e.target.value)} required />
+              <button type="button" className="icon" aria-label={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)}>{show ? <EyeOff /> : <Eye />}</button>
+            </span>
+          </label>
+        )}
+
+        {(signup || mode === 'reset') && (
+          <>
+            <div className="strength" aria-label={`Password strength: ${strength.label}`}>
+              <div className="strength-bars">{[0, 1, 2, 3].map((i) => <i key={i} className={i < strength.score ? `on s${strength.score}` : ''} />)}</div>
+              <span>{password ? strength.label : 'Password strength'}</span>
+            </div>
+            {password && strength.hints.length > 0 && (
+              <ul className="hints">{strength.hints.map((h) => <li key={h}>{h}</li>)}</ul>
+            )}
+            <label className="field">Confirm password
+              <span className="input-wrap"><Lock />
+                <input type={show ? 'text' : 'password'} autoComplete="new-password" placeholder="Repeat your password"
+                  value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+                {confirm && confirm === password && <Check className="ok-tick" aria-label="Passwords match" />}
+              </span>
+            </label>
+          </>
+        )}
+
+        {signup && (
+          <label className="check">
+            <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+            <span>I agree to the Terms of Service and Privacy Policy.</span>
+          </label>
+        )}
+
         {note && <p role="status" className={note.bad ? 'note bad' : 'note'}>{note.text}</p>}
+
         <button className="primary" disabled={busy}>{busy ? 'One moment…' : ACTION[mode]}</button>
-        {mode === 'signin' && <><button type="button" className="text" onClick={() => go('signup')}>Create an account</button><button type="button" className="text" onClick={() => go('forgot')}>Forgot password?</button></>}
-        {(mode === 'signup' || mode === 'forgot') && <button type="button" className="text" onClick={() => go('signin')}>Back to sign in</button>}
+
+        {mode === 'signin' && (
+          <>
+            <button type="button" className="text" onClick={() => go('signup')}>Create an account</button>
+            <button type="button" className="text" onClick={() => go('forgot')}>Forgot password?</button>
+          </>
+        )}
+        {(signup || mode === 'forgot') && (
+          <button type="button" className="text back" onClick={() => go('signin')}><ArrowLeft /> Back to sign in</button>
+        )}
       </form>
     </div>
   );
