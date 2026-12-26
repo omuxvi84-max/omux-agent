@@ -6,3 +6,4 @@ dist
 *.jks
 *.keystore
 *.apk
+supabase/.temp

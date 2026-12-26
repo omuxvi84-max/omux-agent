@@ -7,7 +7,7 @@ import Mascot from './Mascot';
 
 const STEPS = [
   { title: 'Meet Muxi', body: 'A personal AI assistant that thinks ahead, decides for you, remembers what you approve, searches the web, reads your files and talks with you by voice.' },
-  { title: 'Make it yours', body: 'Choose how Muxi speaks to you. You can change this any time in Settings.' },
+  { title: 'Make it yours', body: 'Choose how Muxi speaks to you. You can change this any time from Account in the menu.' },
   { title: 'You are in control', body: 'Your chats, files and memories belong to you. Export or delete them whenever you like.' },
 ];
 
@@ -74,7 +74,7 @@ export default function Onboarding({ name, onDone }: { name: string; onDone: () 
             <ul className="onboard-points">
               <li>Chats are private to your account</li>
               <li>Memory can be turned off or cleared</li>
-              <li>Download or delete your data in Settings</li>
+              <li>Download or delete your data from Account</li>
             </ul>
           </>
         )}

@@ -51,7 +51,10 @@ export function normalise(row: any): Message {
       sources: Array.isArray(meta.sources) ? meta.sources.filter((s: any) => /^https?:\/\//.test(s?.url)) : [],
       tools: Array.isArray(meta.tools) ? meta.tools : [], stopped: Boolean(meta.stopped),
       videos: Array.isArray(meta.videos) ? meta.videos.filter((v: any) => /^[\w-]{6,20}$/.test(v?.id) && /^https:\/\/www\.youtube\.com\/watch\?v=/.test(v?.url)) : [],
-      images: Array.isArray(meta.images) ? meta.images.filter((v: any) => typeof v?.id === 'string' && /^[0-9a-f-]{36}$/i.test(v.id)).map((v: any) => ({ id: v.id, alt: String(v.alt ?? 'Generated image').slice(0, 160) })) : [],
+      images: Array.isArray(meta.images) ? meta.images.filter((v: any) => typeof v?.id === 'string' && /^[0-9a-f-]{36}$/i.test(v.id)).map((v: any) => ({
+        id: v.id, alt: String(v.alt ?? 'Generated image').slice(0, 160),
+        ...(typeof v.url === 'string' && /^https:\/\//i.test(v.url) ? { url: v.url } : {}),
+      })) : [],
     },
   };
 }

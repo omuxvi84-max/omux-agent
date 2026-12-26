@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, X } from 'lucide-react';
-import Mascot from './Mascot';
-import Orb from './Orb';
+import LiveAvatar from './LiveAvatar';
 import { LiveSession, type LiveState } from '../lib/live';
 
 type Props = {
@@ -48,7 +47,6 @@ export default function Voice({ language, voice, conversationId, onTurn, onClose
   useEffect(() => {
     start();
     return () => { const live = session.current; session.current = null; live?.stop(); };
-    // Runs once; language and voice are chosen in Settings before opening live.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -57,8 +55,7 @@ export default function Voice({ language, voice, conversationId, onTurn, onClose
   return (
     <div className="voice" role="dialog" aria-modal="true" aria-label="Voice chat">
       <div className="voice-stage">
-        <Orb state={error ? 'closed' : state} energy={energy} />
-        <Mascot size={200} state={error ? 'closed' : state} energy={energy} />
+        <LiveAvatar state={error ? 'closed' : state} energy={energy} />
       </div>
       <p className="state" role="status">{shown}</p>
       <div className="captions" ref={words} aria-live="polite">

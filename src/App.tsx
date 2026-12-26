@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as Native } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { ArrowDown, Bell, MessageCirclePlus, MoreHorizontal, Pencil, Pin, PinOff, Search, Settings as Gear, Trash2 } from 'lucide-react';
+import { ArrowDown, Bell, LogOut, MessageCirclePlus, MoreHorizontal, Pencil, Pin, PinOff, Search, Trash2, User } from 'lucide-react';
 import Composer from './components/Composer';
 import Logo from './components/Logo';
 import Mascot from './components/Mascot';
@@ -116,7 +116,6 @@ export default function App() {
     const params = new URLSearchParams(location.search);
     if (params.get('google') !== 'connected') return;
     notify('Google is connected.');
-    setSettings('integrations');
     params.delete('google');
     const q = params.toString();
     history.replaceState(null, '', `${location.pathname}${q ? `?${q}` : ''}${location.hash}`);
@@ -256,6 +255,10 @@ export default function App() {
           ))}
           {!shown.length && <li className="empty">{filter ? 'No chats match.' : 'Your chats will appear here.'}</li>}
         </ul>}
+        <div className="drawer-foot">
+          <button className="text" onClick={() => { setDrawer(false); setSettings('hub'); }}><User /> Account</button>
+          <button className="text" onClick={() => void supabase.auth.signOut({ scope: 'local' })}><LogOut /> Sign out</button>
+        </div>
       </aside>
       {drawer && <button className="scrim" aria-label="Close menu" onClick={() => { setDrawer(false); setMenu(null); }} />}
 
@@ -271,7 +274,6 @@ export default function App() {
           <button className="icon bell" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} onClick={() => setNotifs(true)}>
             <Bell />{unread > 0 && <span className="badge-count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
           </button>
-          <button className="icon" aria-label="Settings" onClick={() => setSettings('hub')}><Gear /></button>
         </header>
         <div className="scroller" ref={scroller} onScroll={(e) => {
           const el = e.currentTarget;
