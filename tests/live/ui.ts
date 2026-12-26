@@ -26,41 +26,27 @@ const send = async (text: string) => {
   await idle(page);
   return page.locator('.assistant').last().innerText();
 };
+const menu = async (item: string) => { await page.click('[aria-label="Open menu"]'); await page.waitForSelector('.drawer.open'); await page.locator('.drawer').getByRole('button', { name: item, exact: true }).click(); };
+const closeSheet = () => page.getByRole('button', { name: 'Close settings' }).click();
+const settingsPage = async (item: string) => {
+  await page.locator('button[aria-label=Settings]').first().click();
+  const rows = page.locator('button.settings-row');
+  const index = await rows.evaluateAll((els, wanted) => els.findIndex((el) => el.querySelector('strong')?.textContent?.trim() === wanted), item);
+  if (index < 0) throw new Error(`Settings item not found: ${item}`);
+  await rows.nth(index).click();
+};
 const roles = (p: Page) => p.locator('.message').evaluateAll((all) => all.map((m) => (m.classList.contains('user') ? 'u' : 'a')).join(''));
-
-const openSettings = async (item?: string) => {
-  const hub = page.locator('.settings-hub');
-  const sheet = page.locator('.settings-page');
-  if (!(await sheet.count())) {
-    await page.click('[aria-label="Settings"]');
-    await sheet.waitFor({ timeout: 10_000 });
-  } else if (item && !(await hub.count())) {
-    await page.click('[aria-label="Back to settings"]');
-    await hub.waitFor({ timeout: 10_000 });
-  }
-  if (item) {
-    await page.locator('.settings-row').filter({ has: page.locator('strong', { hasText: item }) }).click();
-    await hub.waitFor({ state: 'detached', timeout: 10_000 });
-  }
-};
-const closeSettings = async () => {
-  const close = page.locator('[aria-label="Close settings"]');
-  if (await close.count()) await close.click();
-  await page.locator('.settings-page').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {});
-};
 
 await group('Sign up', async () => {
   await page.goto(URL_);
   await page.click('text=Create an account');
-  await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByLabel('Confirm password').fill(password);
-  await page.locator('.check input').check();
-  await page.getByRole('button', { name: 'Create account' }).click();
-  const onboard = page.locator('.onboard');
-  if (await onboard.waitFor({ timeout: 15_000 }).then(() => true, () => false)) {
-    await page.getByRole('button', { name: 'Skip' }).click();
-  }
+  await page.fill('input[type=email]', email);
+  await page.fill('input[autocomplete=new-password]', password);
+  await page.locator('input[autocomplete=new-password]').nth(1).fill(password);
+  await page.locator('input[type=checkbox]').check();
+  await page.click('text=Create account');
+  const skip = page.getByText('Skip', { exact: true });
+  await skip.waitFor({ state: 'visible', timeout: 10_000 }).then(() => skip.click()).catch(() => {});
   await page.waitForSelector('text=How can I help you today?', { timeout: 20_000 });
   check('new account opens the home screen', true);
 });
@@ -131,24 +117,24 @@ await group('Files, search and memory', async () => {
   await send('Remember that my sister is called Tadala.');
   await page.getByRole('button', { name: 'Remember', exact: true }).click({ timeout: 10_000 });
   await page.waitForSelector('.approval', { state: 'detached', timeout: 10_000 });
-  await openSettings('Memory');
-  await page.locator('.settings-page >> text=Tadala').waitFor({ timeout: 10_000 });
+  await settingsPage('Memory');
+  await page.locator('dialog >> text=Tadala').waitFor({ timeout: 10_000 });
   check('approved memory is saved', true);
-  await closeSettings();
+  await closeSheet();
 });
 await group('Tasks and settings', async () => {
-  await openSettings('Tasks');
+  await settingsPage('Tasks');
   await page.fill('[aria-label="Add a task"]', 'Buy sunscreen');
   await page.keyboard.press('Enter');
   await page.locator('[role=checkbox]').click();
   await page.waitForSelector('[role=checkbox][aria-checked=true]');
   check('tasks can be added and completed', true);
-  await closeSettings();
+  await closeSheet();
   await page.click('[aria-label="Choose model"]');
   await page.waitForSelector('[aria-label="AI models"]');
   await page.getByRole('option', { name: /Auto/ }).click();
   check('models open from the chat bar', true);
-  await openSettings('Profile');
+  await settingsPage('Profile');
   await page.getByLabel('Display name').fill('Davie');
   await page.getByRole('button', { name: 'Save profile' }).click();
   await page.waitForSelector('text=Profile saved.');
@@ -156,21 +142,22 @@ await group('Tasks and settings', async () => {
   await page.locator('.settings-row').filter({ has: page.locator('strong', { hasText: 'Personality' }) }).click();
   await page.getByRole('radio', { name: /Short and direct/ }).click();
   await page.waitForTimeout(1500);
-  await closeSettings();
+  await closeSheet();
   await page.reload();
   await page.waitForSelector('.composer', { timeout: 20_000 });
-  await openSettings('Profile');
+  await settingsPage('Profile');
   const named = await page.getByLabel('Display name').inputValue();
   await page.click('[aria-label="Back to settings"]');
   await page.locator('.settings-row').filter({ has: page.locator('strong', { hasText: 'Personality' }) }).click();
   const focused = await page.getByRole('radio', { name: /Short and direct/ }).getAttribute('aria-checked');
   check('settings are kept', named === 'Davie' && focused === 'true', `${named} / ${focused}`);
-  await closeSettings();
+  await closeSheet();
 });
 await group('Settings hub', async () => {
   const pages = ['Profile', 'Voice', 'Personality', 'Appearance', 'Memory', 'Tasks', 'Files', 'Integrations', 'Support & Services', 'About', 'Privacy'];
   const seen: string[] = [];
-  await openSettings();
+  await page.locator('button[aria-label=Settings]').first().click();
+  await page.waitForSelector('.settings-hub');
   for (const name of pages) {
     await page.locator('.settings-row').filter({ has: page.locator('strong', { hasText: name }) }).click();
     const title = await page.locator('.settings-page h1').innerText();
@@ -179,7 +166,7 @@ await group('Settings hub', async () => {
     await page.waitForSelector('.settings-hub');
   }
   check('every settings page opens and returns to the hub', seen.length === pages.length && seen.every((t, i) => t.includes(pages[i].split(' ')[0])), seen.join(', '));
-  await closeSettings();
+  await closeSheet();
 });
 await group('Live voice', async () => {
   await page.click('[aria-label="New chat"]');
@@ -199,10 +186,10 @@ await group('Live voice', async () => {
   }
 });
 await group('Leaving', async () => {
-  await openSettings();
-  await page.getByRole('button', { name: 'Sign out' }).click();
-  await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.click('[aria-label=Settings]');
+  await page.click('text=Sign out');
+  await page.fill('input[type=email]', email);
+  await page.fill('input[type=password]', password);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.waitForSelector('.composer', { timeout: 20_000 });
   check('sign out and back in', true);
@@ -211,7 +198,7 @@ await group('Leaving', async () => {
 await group('Account deletion', async () => {
   await page.reload();
   await page.waitForSelector('.composer', { timeout: 20_000 });
-  await openSettings('Privacy');
+  await settingsPage('Privacy');
   await page.click('text=Delete account');
   await page.getByLabel('Type DELETE to confirm').fill('DELETE');
   await page.getByLabel('Password', { exact: true }).fill(password);
