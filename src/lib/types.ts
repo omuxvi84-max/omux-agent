@@ -31,7 +31,9 @@ export type Profile = {
   bio: string; timezone: string; locale: string; onboarded_at: string | null;
 };
 export type Appearance = {
-  theme?: 'midnight' | 'aurora' | 'dawn' | 'light' | 'neu' | 'glass';
+  theme?: 'midnight' | 'aurora' | 'dawn' | 'light' | 'neu' | 'glass'
+    | 'obsidian' | 'ocean' | 'forest' | 'sunset' | 'ember' | 'arctic'
+    | 'grape' | 'sand' | 'carbon' | 'sakura' | 'matrix' | 'copper';
   accent?: 'indigo' | 'violet' | 'teal' | 'rose';
   fontScale?: number;
   reduceMotion?: boolean;

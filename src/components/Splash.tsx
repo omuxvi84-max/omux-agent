@@ -11,8 +11,8 @@ export default function Splash({ ready }: { ready: boolean }) {
   }, [ready]);
   if (gone) return null;
   return (
-    <div className={`splash${ready ? ' leaving' : ''}`} role="status" aria-label="Starting Muxi">
-      <Mascot size={128} state="idle" />
+    <div className={`splash gate${ready ? ' leaving' : ''}`} role="status" aria-label="Starting Muxi">
+      <Mascot size={148} state="idle" />
       <h1>Muxi</h1>
       <p>Your personal AI assistant</p>
       <div className="splash-bar"><i /></div>
