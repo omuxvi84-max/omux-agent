@@ -8,7 +8,6 @@ import MessageItem from './components/MessageItem';
 import Notifications from './components/Notifications';
 import Onboarding from './components/Onboarding';
 import Settings, { type SettingsPage } from './components/Settings';
-import Splash from './components/Splash';
 import Voice from './components/Voice';
 import { getProfile, ok, savePrefs } from './lib/api';
 import { readAloud, spoken } from './lib/speech';
@@ -196,16 +195,12 @@ export default function App() {
   const shown = chats.filter((c) => (c.title || '').toLowerCase().includes(filter.trim().toLowerCase()) || hits.has(c.id));
   const empty = !chat.messages.length && !chat.loading;
 
-  // Splash until the session and profile are known; onboarding for new accounts.
-  const ready = profileLoaded && stored.loaded;
-  if (!ready) return <Splash ready={false} />;
-  if (!profile?.onboarded_at && prefs.onboardingDone !== true) {
+  if (profileLoaded && !profile?.onboarded_at && prefs.onboardingDone !== true) {
     return <Onboarding name={profile?.display_name ?? email.split('@')[0] ?? 'there'} onDone={() => { setProfile((p) => ({ display_name: p?.display_name ?? null, onboarded_at: new Date().toISOString() })); setLocal((n) => ({ ...n, onboardingDone: true })); }} />;
   }
 
   return (
     <div className="app">
-      <Splash ready={ready} />
       <aside className={drawer ? 'drawer open' : 'drawer'} aria-label="Chat sessions">
         <div className="brand"><Logo size={26} /> Muxi</div>
         <button className="secondary" onClick={() => open(null)}><MessageCirclePlus /> New chat</button>
