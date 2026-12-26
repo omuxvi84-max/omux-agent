@@ -96,8 +96,9 @@ export default function App() {
     const q = filter.trim();
     if (q.length < 2) { setHits(new Set()); return; }
     const wait = window.setTimeout(() => {
-      void supabase.from('messages').select('conversation_id').ilike('content', `%${q.replace(/[%_]/g, '')}%`).limit(80)
-        .then(({ data }) => setHits(new Set((data ?? []).map((r) => String(r.conversation_id)))));
+      void Promise.resolve(supabase.from('messages').select('conversation_id').ilike('content', `%${q.replace(/[%_]/g, '')}%`).limit(80))
+        .then(({ data }) => setHits(new Set((Array.isArray(data) ? data : []).map((r) => String(r.conversation_id)))))
+        .catch(() => setHits(new Set()));
     }, 250);
     return () => clearTimeout(wait);
   }, [filter]);
@@ -290,7 +291,11 @@ export default function App() {
       {settings && <Settings page={settings} onPage={setSettings} onClose={() => setSettings(null)} {...{ notify, prefs, setPrefs, email }} agents={agentRows} active={fallback} reloadAgents={agents.reload}
         onUse={(a) => { setPrefs({ activeAgentId: a.id }); setSettings(null); open(null); }}
         onChatsCleared={() => { chat.stop(); open(null); void conversations.reload(); }} />}
-      {notifs && <Notifications onClose={() => setNotifs(false)} notify={notify} onSelect={() => setNotifs(false)} />}
+      {notifs && <Notifications onClose={() => setNotifs(false)} notify={notify} onSelect={(n) => {
+        setNotifs(false);
+        const id = n.data?.conversation_id;
+        if (typeof id === 'string' && id) open(id);
+      }} />}
       {voice && <Voice language={prefs.voiceLanguage ?? 'en'} setLanguage={(voiceLanguage) => setPrefs({ voiceLanguage })} conversationId={chat.conversationId} agentId={agent?.id ?? null}
         onTurn={(user, muxi) => chat.addSpoken(user, muxi, agent?.id ?? null)} onClose={() => setVoice(false)} />}
       {toast ? <div className="toast" role="status"><p>{toast}</p></div> : null}

@@ -79,6 +79,18 @@ describe('chat', () => {
     expect(messages).toHaveLength(0);
   });
 
+  it('starts a chat when the agent lookup returns nothing usable', async () => {
+    const real = globalThis.fetch as typeof fetch;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const url = new URL(input);
+      if (url.pathname.replace('/rest/v1/', '') === 'agents') return new Response('', { status: 200 });
+      return real(input, init);
+    });
+    const res = await call('chat', { content: 'hi', agentId: '44444444-4444-4444-8444-444444444444' });
+    expect(res.status).toBe(200);
+    expect((await events(res))[0].type).toBe('ready');
+  });
+
   it('returns a clean error when a chat cannot be created', async () => {
     const real = globalThis.fetch as typeof fetch;
     vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
@@ -265,6 +277,23 @@ describe('security controls', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ deleted: true });
     expect(storageFiles).toEqual([]);
+  });
+
+  it('does not delete the account if files cannot be listed', async () => {
+    const real = globalThis.fetch as typeof fetch;
+    let deleted = false;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const url = new URL(input);
+      if (url.pathname.startsWith('/storage/v1/object/list/')) return json({ error: 'busy' });
+      if (url.pathname.startsWith('/auth/v1/admin/users/') && (init?.method ?? 'GET') === 'DELETE') {
+        deleted = true;
+        return json({});
+      }
+      return real(input, init);
+    });
+    const res = await call('account', { confirm: 'DELETE', password: 'pw' }, 'DELETE');
+    expect(res.status).toBe(502);
+    expect(deleted).toBe(false);
   });
 
   it('redacts secrets, emails and ids from log details', async () => {
