@@ -1,7 +1,6 @@
 import { GATEWAY_URL, SUPABASE_ANON_KEY } from './config';
-import { uid } from './id';
 import { supabase } from './supabase';
-import type { Attachment, Message, ModelProvider, Prefs, Profile, StoredFile } from './types';
+import type { Attachment, Message, Prefs, StoredFile } from './types';
 
 const BUCKET = 'omux-user-files';
 export const MAX_FILE_BYTES = 12 * 1024 * 1024;
@@ -50,7 +49,6 @@ export function normalise(row: any): Message {
     metadata: {
       sources: Array.isArray(meta.sources) ? meta.sources.filter((s: any) => /^https?:\/\//.test(s?.url)) : [],
       tools: Array.isArray(meta.tools) ? meta.tools : [], stopped: Boolean(meta.stopped),
-      videos: Array.isArray(meta.videos) ? meta.videos.filter((v: any) => /^[\w-]{6,20}$/.test(v?.id) && /^https:\/\/www\.youtube\.com\/watch\?v=/.test(v?.url)) : [],
     },
   };
 }
@@ -66,37 +64,27 @@ export type ChatEvent =
 export type ChatRequest = {
   content?: string; conversationId?: string; messageId?: string; agentId?: string | null;
   attachments?: Attachment[]; think?: boolean; search?: boolean; regenerate?: boolean;
-  model?: { provider: string; id: string } | null;
 };
-
-export async function listModels() {
-  return (await (await gateway('models', 'GET')).json()) as { providers: ModelProvider[] };
-}
 
 export async function streamChat(request: ChatRequest, onEvent: (e: ChatEvent) => void, signal: AbortSignal) {
   const res = await gateway('chat', 'POST', { ...request, timezone: timezone() }, signal);
-  if (!res.body) throw new Error('Muxi could not be reached. Check your connection and try again.');
-  const reader = res.body.getReader();
+  const reader = res.body!.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
   let finished = false;
-  const take = (line: string) => {
-    if (!line.startsWith('data:')) return;
-    let event: ChatEvent;
-    try { event = JSON.parse(line.slice(5)) as ChatEvent; } catch { return; }
-    if (!event || typeof event !== 'object' || typeof event.type !== 'string') return;
-    finished ||= event.type === 'done' || event.type === 'error';
-    onEvent(event);
-  };
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
-    for (const line of lines) take(line);
+    buffer = lines.pop()!;
+    for (const line of lines) {
+      if (!line.startsWith('data:')) continue;
+      const event = JSON.parse(line.slice(5)) as ChatEvent;
+      finished ||= event.type === 'done' || event.type === 'error';
+      onEvent(event);
+    }
   }
-  take(buffer + decoder.decode());
   if (!finished) throw new Error('The connection dropped before Muxi finished.');
 }
 
@@ -106,9 +94,7 @@ export async function googleStatus() {
 export async function googleStart() {
   return (await (await gateway('google-start', 'GET')).json()) as { url: string };
 }
-export async function googleDisconnect() {
-  await gateway('google', 'DELETE');
-}
+export async function googleDisconnect() { await gateway('google-disconnect', 'POST', {}); }
 export async function requestLiveToken(body: { language: string; conversationId?: string; agentId?: string | null; handle?: string }) {
   return (await (await gateway('live', 'POST', { ...body, timezone: timezone() })).json()) as { token: string; model: string };
 }
@@ -124,11 +110,6 @@ export async function exportData(): Promise<void> {
   const blob = await res.blob();
   const disposition = res.headers.get('Content-Disposition') ?? '';
   const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? `muxi-export-${new Date().toISOString().slice(0, 10)}.json`;
-  const file = new File([blob], name, { type: 'application/json' });
-  if (typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
-    await navigator.share({ files: [file], title: 'Muxi data export' });
-    return;
-  }
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -159,7 +140,7 @@ export async function upload(file: File): Promise<Attachment> {
   if (!file.size) throw new Error(`${file.name} is empty.`);
   if (file.size > MAX_FILE_BYTES) throw new Error(`${file.name} is larger than 12 MB.`);
   const owner = await userId();
-  const path = `${owner}/${uid()}.${extension.replace(/[^a-z0-9]/g, '') || 'bin'}`;
+  const path = `${owner}/${crypto.randomUUID()}.${extension.replace(/[^a-z0-9]/g, '') || 'bin'}`;
   ok(await supabase.storage.from(BUCKET).upload(path, file, { contentType: type }));
   const { data, error } = await supabase.from('stored_files')
     .insert({ owner_id: owner, object_path: path, original_filename: file.name.slice(-255), content_type: type, file_size: file.size }).select('id').single();
@@ -172,16 +153,6 @@ export async function upload(file: File): Promise<Attachment> {
 export async function openFile(path: string) {
   return ok(await supabase.storage.from(BUCKET).createSignedUrl(path, 300)).signedUrl;
 }
-const previewCache = new Map<string, string>();
-export async function previewAttachment(id: string): Promise<string | null> {
-  const hit = previewCache.get(id);
-  if (hit) return hit;
-  const row = ok(await supabase.from('stored_files').select('object_path,content_type').eq('id', id).maybeSingle());
-  if (!row || !String(row.content_type).startsWith('image/')) return null;
-  const url = await openFile(row.object_path);
-  previewCache.set(id, url);
-  return url;
-}
 export async function removeFile(file: StoredFile) {
   ok(await supabase.storage.from(BUCKET).remove([file.object_path]));
   ok(await supabase.from('stored_files').delete().eq('id', file.id).select());
@@ -192,129 +163,17 @@ export async function savePrefs(patch: Prefs) {
   // Merge with what is stored so settings changed on another device survive.
   const { data, error } = await supabase.from('preferences').select('tools').eq('user_id', id).maybeSingle();
   if (error) throw new Error(error.message);
-  const stored = data?.tools && typeof data.tools === 'object' && !Array.isArray(data.tools) ? data.tools : {};
-  ok(await supabase.from('preferences').upsert({ user_id: id, tools: { ...stored, ...patch } }).select());
+  ok(await supabase.from('preferences').upsert({ user_id: id, tools: { ...data?.tools, ...patch } }).select());
 }
 
 /** Stores one spoken exchange. Returns the conversation it went into. */
 export async function saveSpoken(conversationId: string | null, agentId: string | null, user: string, muxi: string): Promise<string> {
   const id = await userId();
-  let conversation = conversationId;
-  if (!conversation) {
-    const row = ok(await supabase.from('conversations')
-      .insert({ user_id: id, title: (user || 'Voice chat').slice(0, 60), agent_id: agentId }).select('id').single());
-    if (!row?.id) throw new Error('The voice chat could not be saved.');
-    conversation = row.id as string;
-  }
+  const conversation = conversationId ?? ok(await supabase.from('conversations')
+    .insert({ user_id: id, title: (user || 'Voice chat').slice(0, 60), agent_id: agentId }).select('id').single()).id as string;
   // One at a time, so the database sequence matches the order it was said.
   for (const [role, content] of [['user', user], ['assistant', muxi]]) {
     if (content) ok(await supabase.from('messages').insert({ conversation_id: conversation, user_id: id, role, content, status: 'complete', metadata: { voice: true } }).select('id'));
   }
   return conversation;
-}
-
-/* ---------- Notifications ---------- */
-
-export async function listNotifications(limit = 100) {
-  const data = ok(await supabase.from('notifications')
-    .select('id,type,title,body,data,read_at,created_at')
-    .order('created_at', { ascending: false }).limit(limit));
-  return Array.isArray(data) ? data : [];
-}
-
-export async function markNotificationRead(id: string) {
-  return ok(await supabase.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', id).select('id,read_at'));
-}
-
-export async function markAllNotificationsRead() {
-  const id = await userId();
-  return ok(await supabase.from('notifications').update({ read_at: new Date().toISOString() }).eq('user_id', id).is('read_at', null).select('id'));
-}
-
-export async function deleteNotification(id: string) {
-  return ok(await supabase.from('notifications').delete().eq('id', id).select('id'));
-}
-
-export async function clearNotifications() {
-  const id = await userId();
-  return ok(await supabase.from('notifications').delete().eq('user_id', id).select('id'));
-}
-
-/* ---------- Support ---------- */
-
-export async function listSupportTickets() {
-  const data = ok(await supabase.from('support_tickets')
-    .select('id,subject,category,message,status,priority,created_at,updated_at')
-    .order('created_at', { ascending: false }).limit(100));
-  return Array.isArray(data) ? data : [];
-}
-
-export async function createSupportTicket(input: { subject: string; category: string; message: string; priority?: string }) {
-  const id = await userId();
-  return ok(await supabase.from('support_tickets').insert({
-    user_id: id,
-    subject: input.subject.trim().slice(0, 160),
-    category: input.category,
-    message: input.message.trim().slice(0, 4000),
-    priority: input.priority ?? 'normal',
-  }).select('id,subject,category,message,status,priority,created_at,updated_at').single());
-}
-
-/* ---------- Profile ---------- */
-
-export async function getProfile(): Promise<Profile | null> {
-  const id = await userId();
-  const { data, error } = await supabase.from('profiles')
-    .select('user_id,display_name,username,avatar_url,bio,timezone,locale,onboarded_at')
-    .eq('user_id', id).maybeSingle();
-  if (error) throw new Error(error.message);
-  return (data as Profile | null) ?? null;
-}
-
-export async function saveProfile(patch: Partial<Omit<Profile, 'user_id'>>) {
-  const id = await userId();
-  const clean: Record<string, unknown> = { user_id: id };
-  if (patch.display_name !== undefined) clean.display_name = patch.display_name?.trim().slice(0, 100) || null;
-  if (patch.username !== undefined) clean.username = patch.username?.trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 30) || null;
-  if (patch.avatar_url !== undefined) clean.avatar_url = patch.avatar_url;
-  if (patch.bio !== undefined) clean.bio = patch.bio.slice(0, 500);
-  if (patch.timezone !== undefined) clean.timezone = patch.timezone.slice(0, 60);
-  if (patch.locale !== undefined) clean.locale = patch.locale.slice(0, 10);
-  if (patch.onboarded_at !== undefined) clean.onboarded_at = patch.onboarded_at;
-  const { data, error } = await supabase.from('profiles').upsert(clean).select('user_id,display_name,username,avatar_url,bio,timezone,locale,onboarded_at').single();
-  if (error) {
-    if (/username|duplicate|unique/i.test(error.message)) throw new Error('That username is already taken.');
-    throw new Error(error.message);
-  }
-  if (!data) throw new Error('Profile could not be saved.');
-  return data as Profile;
-}
-
-const AVATAR_BUCKET = 'omux-avatars';
-export async function uploadAvatar(file: File): Promise<string> {
-  const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
-  const fromName = ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' } as Record<string, string>)[extension];
-  const type = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ? file.type : fromName ?? '';
-  if (!type) throw new Error('Use a JPG, PNG or WebP image.');
-  if (file.size > 2 * 1024 * 1024) throw new Error('That image is larger than 2 MB.');
-  const id = await userId();
-  const ext = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : 'jpg';
-  const path = `${id}/avatar-${Date.now()}.${ext}`;
-  ok(await supabase.storage.from(AVATAR_BUCKET).upload(path, file, { contentType: type, upsert: true }));
-  const { data } = supabase.storage.from(AVATAR_BUCKET).getPublicUrl(path);
-  return data.publicUrl;
-}
-
-export async function removeAvatar() {
-  const id = await userId();
-  const { data } = await supabase.storage.from(AVATAR_BUCKET).list(id);
-  if (data?.length) await supabase.storage.from(AVATAR_BUCKET).remove(data.map((f) => `${id}/${f.name}`));
-  return saveProfile({ avatar_url: null });
-}
-
-/* ---------- Onboarding ---------- */
-
-export async function completeOnboarding(input: { displayName: string; personality: string; timezone: string }) {
-  await saveProfile({ display_name: input.displayName, timezone: input.timezone, onboarded_at: new Date().toISOString() });
-  await savePrefs({ personality: input.personality, onboardingDone: true });
 }
