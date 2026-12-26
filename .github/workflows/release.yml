@@ -56,36 +56,34 @@ jobs:
         env:
           VERSION_CODE: ${{ inputs.version_code }}
       - name: Restore or create signing key
-        id: sign
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           if [ -n "${KEYSTORE_BASE64:-}" ]; then
             printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/omux-release.keystore
-            printf 'password=%s\n' "${ANDROID_KEYSTORE_PASSWORD}" >> "$GITHUB_OUTPUT"
-            printf 'alias=%s\n' "${ANDROID_KEY_ALIAS:-muxi}" >> "$GITHUB_OUTPUT"
-            printf 'key_password=%s\n' "${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}" >> "$GITHUB_OUTPUT"
           else
             keytool -genkeypair -keystore android/app/omux-release.keystore -alias muxi \
               -keyalg RSA -keysize 3072 -validity 10000 \
               -storepass android -keypass android \
               -dname 'CN=Muxi, OU=Omux VI, O=Omux VI, L=Lilongwe, C=MW'
-            printf 'password=android\n' >> "$GITHUB_OUTPUT"
-            printf 'alias=muxi\n' >> "$GITHUB_OUTPUT"
-            printf 'key_password=android\n' >> "$GITHUB_OUTPUT"
           fi
       - name: Assemble signed APK
         env:
           VERSION_CODE: ${{ inputs.version_code }}
           ANDROID_KEYSTORE_FILE: ${{ github.workspace }}/android/app/omux-release.keystore
-          ANDROID_KEYSTORE_PASSWORD: ${{ steps.sign.outputs.password }}
-          ANDROID_KEY_ALIAS: ${{ steps.sign.outputs.alias }}
-          ANDROID_KEY_PASSWORD: ${{ steps.sign.outputs.key_password }}
-        run: ./android/gradlew --no-daemon --stacktrace assembleRelease
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            export ANDROID_KEYSTORE_PASSWORD=android ANDROID_KEY_ALIAS=muxi ANDROID_KEY_PASSWORD=android
+          fi
+          export ANDROID_KEY_ALIAS="${ANDROID_KEY_ALIAS:-muxi}"
+          export ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+          cd android && ./gradlew --no-daemon --stacktrace assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: muxi-release-apk
