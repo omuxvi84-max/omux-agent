@@ -33,6 +33,10 @@
   Edge Function secrets.
 - The Release workflow builds Pages and an APK only; it does not deploy the
   gateway or a Linux worker.
+- Project health reports auth, database, REST, and storage as active/healthy,
+  but realtime metadata currently reports `db_connected=false` and
+  `replication_connected=false`. Realtime/subscriptions were not tested and
+  must be verified before relying on them.
 
 ## Staging settings and local connection
 
@@ -314,9 +318,10 @@ restart. Do not claim heartbeat recovery until that live test passes.
 
 The immutable artifact commit is
 `af6d05ddda5678e17a382b41fb69e5165fd5d504`; it contains the validated source
-and generated gateway bundles. The subsequent boot-update commit pins both
-`SRC` URLs in `deploy/muxi.boot.ts` to that full artifact SHA. No hosted
-function has been created or updated yet.
+and generated gateway bundles. Boot-update commit
+`89acb0c0cf0014994ce55661010820c6475b5645` pins both `SRC` URLs in
+`deploy/muxi.boot.ts` to that full artifact SHA. No hosted function has been
+created or updated yet.
 
 ### 4. Health and recovery monitoring
 
