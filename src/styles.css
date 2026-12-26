@@ -13,6 +13,8 @@
 html.kb { --bottom: 0px; }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; overflow: hidden; }
+html.kb, html.kb body, html.kb #root { height: var(--vvh, 100%); max-height: var(--vvh, 100%); }
+html.kb #root { margin-top: var(--vvo, 0px); }
 body { margin: 0; overflow: hidden; overscroll-behavior: none; }
 h1, h2, h3, p, ul, ol { margin: 0; }
 ul { padding: 0; list-style: none; }
@@ -124,9 +126,10 @@ th, td { text-align: left; padding: 8px 14px 8px 0; border-bottom: 1px solid var
 .to-end { position: absolute; z-index: 1; bottom: calc(160px + var(--bottom)); left: 50%; translate: -50%; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: #24336f; border: 1px solid var(--line); }
 
 /* Composer */
-.composer { position: relative; background: rgb(48 20 92 / .62); border: 1px solid rgb(255 255 255 / .45); border-bottom: 0; border-radius: 28px 28px 0 0; padding: 10px 14px 10px; display: grid; gap: 10px; backdrop-filter: saturate(1.5) blur(24px); translate: 0 calc(-1 * var(--kb, 0px)); z-index: 3; }
+.composer { position: relative; flex: none; background: rgb(48 20 92 / .62); border: 1px solid rgb(255 255 255 / .45); border-bottom: 0; border-radius: 28px 28px 0 0; padding: 10px 14px 10px; display: grid; gap: 10px; backdrop-filter: saturate(1.5) blur(24px); z-index: 3; }
 html:not(.kb) .composer { padding-bottom: calc(10px + var(--bottom)); }
-.composer textarea { width: 100%; resize: none; background: none; border: 0; outline: 0; padding: 4px 6px; min-height: 28px; max-height: 32vh; font-size: 17px; }
+.composer textarea { width: 100%; resize: none; background: none; border: 0; outline: 0; padding: 4px 6px; min-height: 28px; max-height: min(22vh, 140px); font-size: 17px; }
+html.kb .composer textarea { max-height: min(18vh, 96px); }
 .composer .count { font-size: 12px; color: var(--soft); text-align: right; padding-inline: 6px; }
 .composer textarea::placeholder, input::placeholder { color: #aeb1d0; opacity: 1; }
 .files { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -144,6 +147,9 @@ html:not(.kb) .composer { padding-bottom: calc(10px + var(--bottom)); }
 .drawer { position: fixed; inset: 0 auto 0 0; z-index: 3; width: min(320px, 86vw); background: var(--panel); border-right: 1px solid var(--line); backdrop-filter: blur(22px); padding: calc(var(--top) + 14px) 14px calc(var(--bottom) + 10px); display: flex; flex-direction: column; gap: 10px; translate: -101%; visibility: hidden; transition: translate .35s var(--out), visibility .35s; }
 .drawer.open { translate: 0; visibility: visible; }
 .scrim { position: fixed; inset: 0; z-index: 2; background: rgb(4 7 18 / .6); animation: fade .25s; }
+html.kb .drawer, html.kb .scrim, html.kb .settings-page, html.kb .voice {
+  top: var(--vvo, 0px); height: var(--vvh, 100%); max-height: var(--vvh, 100%); bottom: auto;
+}
 .brand { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 650; padding: 4px 6px; }
 .search { display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: 22px; background: var(--card); border: 1px solid var(--line); color: var(--soft); }
 .search input { flex: 1; min-width: 0; height: 44px; background: none; border: 0; outline: 0; color: var(--ink); }
@@ -272,7 +278,7 @@ hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 0; }
 
 /* Sign in */
 .crash { display: grid; justify-items: start; gap: 14px; }
-.auth { height: 100%; overflow-y: auto; display: grid; place-items: center; padding: calc(var(--top) + 24px) 24px calc(var(--bottom) + 24px + var(--kb, 0px)); background: var(--sky); }
+.auth { height: 100%; overflow-y: auto; display: grid; place-items: center; padding: calc(var(--top) + 24px) 24px calc(var(--bottom) + 24px); background: var(--sky); }
 .auth form { width: 100%; max-width: 380px; display: grid; gap: 16px; padding: 28px 24px; border-radius: 28px; border: 1px solid var(--line); background: rgb(255 255 255 / .07); backdrop-filter: saturate(1.4) blur(22px); animation: rise .55s var(--out) both; }
 .auth form > * { animation: rise .5s var(--out) both; }
 .auth h1 { font-size: 34px; line-height: 1.08; letter-spacing: -.03em; font-weight: 650; margin-bottom: 8px; }
@@ -361,7 +367,7 @@ hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 0; }
 .hello .orb { animation: none; }
 
 /* ---------- Onboarding ---------- */
-.onboard { height: 100%; display: flex; flex-direction: column; padding: calc(var(--top) + 14px) 22px calc(var(--bottom) + 20px + var(--kb, 0px)); background: var(--sky); }
+.onboard { height: 100%; display: flex; flex-direction: column; padding: calc(var(--top) + 14px) 22px calc(var(--bottom) + 20px); background: var(--sky); }
 .onboard-top { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 18px; }
 .onboard-top .text { margin-left: auto; }
 .onboard-body { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: center; gap: 16px; padding: 20px 0; animation: rise .5s var(--out) both; }
@@ -633,7 +639,8 @@ html { font-size: calc(16px * var(--font-scale, 1)); }
 .auth-hero { display: grid; justify-items: center; margin-bottom: 4px; }
 .model-picker { position: relative; }
 .model-picker .pill .lucide:last-child { width: 14px; height: 14px; opacity: .7; }
-.model-menu { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 4; width: min(78vw, 320px); max-height: 48vh; overflow-y: auto; display: grid; gap: 6px; padding: 12px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 18px 40px rgb(0 0 0 / .35); text-align: left; }
+.model-menu { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 4; width: min(78vw, 320px); max-height: min(42vh, 360px); overflow-y: auto; display: grid; gap: 6px; padding: 12px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 18px 40px rgb(0 0 0 / .35); text-align: left; }
+html.kb .model-menu { max-height: min(34vh, 240px); }
 .model-menu input { width: 100%; min-height: 40px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: rgb(255 255 255 / .06); }
 .model-menu button { width: 100%; display: grid; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 12px; position: relative; }
 .model-menu button.on, .model-menu button:hover { background: rgb(255 255 255 / .08); }
