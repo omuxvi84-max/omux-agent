@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
-  ArrowLeft, Brain, Check, Cloud, Cpu, FileText, Info, ListChecks, Palette, Pencil, Pin, PinOff,
-  Plus, Search, Shield, Sparkles, Square, Trash2, User, Volume2, X, LifeBuoy, Bot, LogOut, Download, Camera,
+  ArrowLeft, Brain, Check, Cloud, FileText, Info, ListChecks, Palette, Pencil, Pin, PinOff,
+  Plus, Shield, Sparkles, Square, Trash2, User, Volume2, X, LifeBuoy, LogOut, Download, Camera,
 } from 'lucide-react';
 import {
-  clearMemories, deleteAccount, deleteAllChats, exportData, FILE_ACCEPT, googleDisconnect, googleStart, googleStatus, listModels, ok, openFile, removeAvatar,
-  removeFile, savePrefs, saveProfile, upload, uploadAvatar, userId, getProfile,
+  clearMemories, deleteAccount, deleteAllChats, exportData, FILE_ACCEPT, googleDisconnect, googleStart, googleStatus, ok, openFile, removeAvatar,
+  removeFile, saveProfile, upload, uploadAvatar, userId, getProfile,
 } from '../lib/api';
 import { DEFAULT_VOICE, READING_VOICES } from '../lib/config';
 import { LIVE_VOICES, MOODS, PERSONALITIES, THEMES } from '../lib/style';
 import { readAloud } from '../lib/speech';
 import { supabase } from '../lib/supabase';
-import type { Agent, Appearance, Memory, ModelProvider, Prefs, Profile, StoredFile, Task } from '../lib/types';
+import type { Appearance, Memory, Prefs, Profile, StoredFile, Task } from '../lib/types';
 import { friendlyAuthError, passwordStrength, validUsername } from '../lib/validation';
 import { useTable } from '../lib/useTable';
 import Support from './Support';
@@ -20,13 +20,12 @@ import { SkelAccount, SkelCards, SkelForm, SkelList } from './Skeleton';
 
 export type SettingsPage =
   | 'hub' | 'profile' | 'voice' | 'personality' | 'appearance' | 'integrations'
-  | 'about' | 'privacy' | 'support' | 'memory' | 'tasks' | 'files' | 'agents' | 'models';
+  | 'about' | 'privacy' | 'support' | 'memory' | 'tasks' | 'files';
 
 type Common = { notify: (t: string) => void };
 type Props = Common & {
   page: SettingsPage; onPage: (p: SettingsPage) => void; onClose: () => void;
   prefs: Prefs; setPrefs: (p: Prefs) => void; email: string;
-  agents: Agent[]; agentsLoaded: boolean; active: Agent | undefined; reloadAgents: () => Promise<void>; onUse: (a: Agent) => void;
   onChatsCleared: () => void;
 };
 
@@ -47,28 +46,31 @@ const GROUPS: { title: string; items: { id: SettingsPage; label: string; hint: s
     title: 'Account',
     items: [
       { id: 'profile', label: 'Profile', hint: 'Name, username, photo and bio', icon: User },
-      { id: 'privacy', label: 'Privacy', hint: 'Data, memory and account controls', icon: Shield },
+      { id: 'privacy', label: 'Privacy', hint: 'Export, delete and sign out', icon: Shield },
     ],
   },
   {
-    title: 'Features',
+    title: 'How Muxi feels',
     items: [
       { id: 'personality', label: 'Personality', hint: 'Tone, mood and memory', icon: Sparkles },
-      { id: 'voice', label: 'Voice', hint: 'Live voice, reading voice and speed', icon: Volume2 },
-      { id: 'models', label: 'Models', hint: 'Choose which AI model Muxi uses', icon: Cpu },
+      { id: 'voice', label: 'Voice', hint: 'Live voice, language and reading', icon: Volume2 },
       { id: 'appearance', label: 'Appearance', hint: 'Theme, accent and text size', icon: Palette },
-      { id: 'agents', label: 'Agents', hint: 'Custom roles and instructions', icon: Bot },
-      { id: 'memory', label: 'Memory', hint: 'What Muxi remembers about you', icon: Brain },
-      { id: 'tasks', label: 'Tasks', hint: 'Your to-do list', icon: ListChecks },
-      { id: 'files', label: 'Files', hint: 'Files you have shared', icon: FileText },
+    ],
+  },
+  {
+    title: 'Your library',
+    items: [
+      { id: 'memory', label: 'Memory', hint: 'Facts you asked Muxi to keep', icon: Brain },
+      { id: 'tasks', label: 'Tasks', hint: 'Things Muxi is tracking for you', icon: ListChecks },
+      { id: 'files', label: 'Files', hint: 'Pictures and documents you shared', icon: FileText },
     ],
   },
   {
     title: 'Connections & help',
     items: [
       { id: 'integrations', label: 'Integrations', hint: 'Google Calendar, Gmail, Drive, Sheets', icon: Cloud },
-      { id: 'support', label: 'Support & Services', hint: 'Get help, report a problem, services', icon: LifeBuoy },
-      { id: 'about', label: 'About', hint: 'Version, capabilities and legal', icon: Info },
+      { id: 'support', label: 'Support & Services', hint: 'Get help or report a problem', icon: LifeBuoy },
+      { id: 'about', label: 'About', hint: 'Version, what Muxi can do', icon: Info },
     ],
   },
 ];
@@ -79,6 +81,7 @@ function Hub({ onPage, email, onClose }: Common & { onPage: (p: SettingsPage) =>
   useEffect(() => { void getProfile().then(setProfile).catch(() => {}).finally(() => setLoaded(true)); }, []);
   return (
     <div className="settings-hub">
+      <p className="note">Account, look and feel, library and connections. AI models live in the chat bar.</p>
       {!loaded ? <SkelAccount /> : <div className="settings-account">
         <div className="avatar">{profile?.avatar_url ? <img src={profile.avatar_url} alt="" /> : <User />}</div>
         <div>
@@ -165,6 +168,7 @@ function ProfilePage({ notify }: Common) {
 
   return (
     <form className="fields" onSubmit={save}>
+      <p className="note">This is how Muxi addresses you and how other people see your account.</p>
       <div className="avatar-edit">
         <div className="avatar big">{profile?.avatar_url ? <img src={profile.avatar_url} alt="Your profile photo" /> : <User />}</div>
         <div className="row">
@@ -223,61 +227,7 @@ function VoicePage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPref
       <label htmlFor="voice-reading">Reading voice<select id="voice-reading" value={readingVoice} onChange={(e) => setPrefs({ readingVoice: e.target.value })}>{Object.entries(READING_VOICES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
       <label htmlFor="voice-speed">Reading speed<select id="voice-speed" value={prefs.readingRate ?? 1} onChange={(e) => setPrefs({ readingRate: Number(e.target.value) })}><option value={0.85}>Slower</option><option value={1}>Normal</option><option value={1.2}>Faster</option></select></label>
       <button type="button" className="secondary" onClick={() => void sample()}>{playing ? <Square /> : <Volume2 />} {playing ? 'Stop' : 'Hear this voice'}</button>
-      <p className="note">Live voice uses your microphone and can be interrupted at any time. Reading voice reads answers aloud from the chat.</p>
-    </div>
-  );
-}
-
-/* ---------- Models ---------- */
-
-function ModelsPage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPrefs: (p: Prefs) => void }) {
-  const [providers, setProviders] = useState<ModelProvider[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [query, setQuery] = useState('');
-  const selected = prefs.model;
-  useEffect(() => {
-    void listModels().then((data) => setProviders(Array.isArray(data?.providers) ? data.providers : [])).catch(() => notify('Models could not be loaded. Check your connection.'))
-      .finally(() => setLoaded(true));
-  }, [notify]);
-  const pick = (provider: string, id: string) => setPrefs({ model: { provider, id } });
-  const auto = !selected?.provider || !selected?.id;
-  const q = query.trim().toLowerCase();
-  const shown = providers.map((p) => ({
-    ...p,
-    models: (Array.isArray(p.models) ? p.models : []).filter((m) => !q || m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q) || p.label.toLowerCase().includes(q)),
-  })).filter((p) => p.models.length || (!q && (p.configured || p.models.length)));
-  const total = shown.reduce((n, p) => n + p.models.length, 0);
-  return (
-    <div className="fields">
-      <p className="note">Muxi pings every provider and lists only models that answer. Auto uses the fastest working one, and falls back if your pick is busy.</p>
-      <button type="button" role="radio" aria-checked={auto} className={auto ? 'choice on' : 'choice'} onClick={() => setPrefs({ model: null })}>
-        <strong>Auto</strong><small>Route across every working provider</small>
-        {auto && <Check className="choice-tick" />}
-      </button>
-      {!loaded ? <SkelCards n={6} label="Checking models" /> : (
-        <>
-          <div className="search"><Search /><input type="search" aria-label="Search models" placeholder="Search models" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
-          <p className="note">{total ? `${total} working model${total === 1 ? '' : 's'}` : 'No models are reachable right now.'}</p>
-          {shown.map((p) => (
-            <section key={p.id} className="settings-group">
-              <h3>{p.label}{!p.configured ? ' · not configured' : p.reachable ? ` · ${p.models.length}` : ' · unreachable'}</h3>
-              <div className="choice-grid">
-                {p.models.map((m) => {
-                  const on = selected?.provider === p.id && selected?.id === m.id;
-                  return (
-                    <button key={m.id} type="button" role="radio" aria-checked={on} disabled={!p.configured}
-                      className={on ? 'choice on' : 'choice'} onClick={() => pick(p.id, m.id)}>
-                      <strong>{m.label}</strong>
-                      <small>{[m.free ? 'Free' : null, m.think ? 'DeepThink' : null, m.verified ? 'Verified' : 'Listed'].filter(Boolean).join(' · ')}</small>
-                      {on && <Check className="choice-tick" />}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
-        </>
-      )}
+      <p className="note">Live voice uses your microphone, keeps running if you leave the screen, and can be interrupted at any time. Reading voice reads answers aloud from the chat. Choose the AI model from the chat bar.</p>
     </div>
   );
 }
@@ -287,6 +237,7 @@ function ModelsPage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPre
 function PersonalityPage({ prefs, setPrefs }: Common & { prefs: Prefs; setPrefs: (p: Prefs) => void }) {
   return (
     <div className="fields">
+      <p className="note">Personality is how Muxi writes. Mood is the temperature of the room. You can also ask Muxi to switch these in chat.</p>
       <section className="settings-group">
         <h3>Personality</h3>
         <div className="choice-grid" role="radiogroup" aria-label="Personality">
@@ -330,6 +281,7 @@ function AppearancePage({ prefs, setPrefs }: Common & { prefs: Prefs; setPrefs: 
   const patch = (next: Partial<Appearance>) => setPrefs({ appearance: { ...look, ...next } });
   return (
     <div className="fields">
+      <p className="note">Themes change the whole app — chat, live voice, settings and sign-in. Reduce motion if animations feel too much.</p>
       <div className="choice-grid" role="radiogroup" aria-label="Theme">
         {THEMES.map(([id, label, hint]) => (
           <button key={id} type="button" role="radio" aria-checked={(look.theme ?? 'midnight') === id}
@@ -417,15 +369,15 @@ function AboutPage() {
         <h2>Muxi</h2>
         <p>Version 1.0.0</p>
       </div>
-      <p className="note">Muxi is a personal AI assistant by Omux VI. It thinks ahead, decides, learns from what you approve, chats, searches the web, finds videos, reads files and talks with you by voice.</p>
+      <p className="note">Muxi is a personal AI assistant by Omux VI. It thinks ahead, decides, learns from what you approve, chats, draws, searches the web, finds videos, reads files and talks with you by voice — even if you leave the app mid-call.</p>
       <h3 className="section-title">Features</h3>
       <ul className="feature-grid about-list">
         <li><strong>Chat</strong><span>Streaming answers with sources, charts, images and file reading</span></li>
         <li><strong>Images</strong><span>Muxi draws pictures when you ask, stored privately in your files</span></li>
-        <li><strong>Voice</strong><span>Live conversation you can interrupt and change voice mid-call</span></li>
-        <li><strong>Mood</strong><span>Steady, calm, focused, warm, serious or bright — fully wired</span></li>
+        <li><strong>Voice</strong><span>Live talk with a mouth-synced companion you can interrupt</span></li>
+        <li><strong>Mood</strong><span>Steady, calm, focused, warm, serious or bright</span></li>
         <li><strong>Themes</strong><span>Midnight, Aurora, Dawn, Light, Neumorph and Glass</span></li>
-        <li><strong>Models</strong><span>Pick Auto or a working model from every connected provider</span></li>
+        <li><strong>Models</strong><span>Pick Auto or a working model from the chat bar</span></li>
         <li><strong>Tools</strong><span>Search, YouTube, pages, tasks, memory, threat lookup, Google, style changes</span></li>
         <li><strong>Privacy</strong><span>Your data stays in your account and can be exported or deleted</span></li>
       </ul>
@@ -499,7 +451,7 @@ function PrivacyPage({ notify, email, prefs, setPrefs, onChatsCleared }: Common 
   );
 }
 
-/* ---------- Memory / Tasks / Files / Agents ---------- */
+/* ---------- Memory / Tasks / Files ---------- */
 
 function MemoryPage({ notify, prefs }: Common & { prefs: Prefs }) {
   const { rows, loaded, reload } = useTable<Memory>('memories', () => supabase.from('memories').select('id,content,memory_value,pinned').order('pinned', { ascending: false }).order('created_at', { ascending: false }));
@@ -507,6 +459,7 @@ function MemoryPage({ notify, prefs }: Common & { prefs: Prefs }) {
   const [draft, setDraft] = useState('');
   const change = (work: () => Promise<unknown>) => attempt(notify, async () => { await work(); await reload(); });
   return <>
+    <p className="note">Muxi only keeps facts you approve. Pin the ones that should always be in mind.</p>
     {prefs.memoryEnabled === false && <p className="note">Memory is turned off in Personality, so Muxi will not use these.</p>}
     <AddLine label="Something Muxi should remember" onAdd={(content) => change(async () => ok(await supabase.from('memories').insert({ user_id: await userId(), content, memory_value: content }).select()))} />
     {!loaded && <SkelList rows={4} label="Loading memories" />}
@@ -547,6 +500,7 @@ function TasksPage({ notify }: Common) {
     const open = rows.filter((t) => t.status !== 'completed');
     const done = rows.filter((t) => t.status === 'completed');
     return <>
+      <p className="note">Ask Muxi to add a reminder, or type one here. Completed tasks stay until you delete them.</p>
       <AddLine label="Add a task" onAdd={(title) => change(async () => ok(await supabase.from('tasks').insert({ user_id: await userId(), title }).select()))} />
       {!loaded && <SkelList rows={4} label="Loading tasks" />}
       {loaded && !rows.length && <p className="empty">Nothing to do yet. You can also ask Muxi to add a task.</p>}
@@ -601,6 +555,7 @@ function FilesPage({ notify }: Common) {
     });
   };
   return <>
+    <p className="note">Files you attach in chat or here stay private. Muxi can read images, PDFs and text up to 12 MB.</p>
     <input ref={picker} type="file" hidden multiple accept={FILE_ACCEPT} onChange={(e) => { const picked = [...(e.target.files ?? [])]; e.target.value = ''; void add(picked); }} />
     <button type="button" className="secondary" disabled={uploading > 0} onClick={() => picker.current?.click()}>
       <Plus /> {uploading > 0 ? 'Uploading…' : 'Add files'}
@@ -616,56 +571,21 @@ function FilesPage({ notify }: Common) {
   </>;
 }
 
-function AgentsPage({ notify, agents, active, reload, onUse, loaded }: Common & { agents: Agent[]; active: Agent | undefined; reload: () => Promise<void>; onUse: (a: Agent) => void; loaded: boolean }) {
-  const [edit, setEdit] = useState<Partial<Agent> | null>(null);
-  if (!loaded && !edit) return <SkelList rows={3} label="Loading agents" />;
-  if (edit) {
-    const save = async (e: FormEvent) => {
-      e.preventDefault();
-      const values = { name: (edit.name ?? '').trim(), description: edit.description?.trim() ?? '', instructions: (edit.instructions ?? '').trim() };
-      if (!values.name || !values.instructions) return;
-      if (await attempt(notify, async () => {
-        ok(edit.id ? await supabase.from('agents').update(values).eq('id', edit.id).select() : await supabase.from('agents').insert({ ...values, user_id: await userId() }).select());
-        await reload();
-      })) setEdit(null);
-    };
-    return <form className="fields" onSubmit={save}>
-      <label htmlFor="agent-name">Name<input id="agent-name" value={edit.name ?? ''} maxLength={60} required autoFocus onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></label>
-      <label htmlFor="agent-purpose">What it is for<input id="agent-purpose" value={edit.description ?? ''} maxLength={160} onChange={(e) => setEdit({ ...edit, description: e.target.value })} /></label>
-      <label htmlFor="agent-instructions">Instructions<textarea id="agent-instructions" rows={7} value={edit.instructions ?? ''} maxLength={6000} required placeholder="How should this agent behave?" onChange={(e) => setEdit({ ...edit, instructions: e.target.value })} /></label>
-      <div className="row"><button className="primary">Save agent</button><button type="button" className="text" onClick={() => setEdit(null)}>Cancel</button></div>
-    </form>;
-  }
-  return <>
-    {!agents.length && <p className="empty">No agents yet. Create one, or ask Muxi to help you set one up.</p>}
-    <ul className="list">{agents.map((a) => (
-      <li key={a.id}>
-        <button className="main link" aria-current={a.id === active?.id} onClick={() => onUse(a)}>{a.name}<small>{a.description}</small></button>
-        {a.id === active?.id && <Check className="current" aria-hidden="true" />}
-        <button className="icon" aria-label={`Edit ${a.name}`} onClick={() => setEdit(a)}><Pencil /></button>
-        {!a.is_default && <button className="icon" aria-label={`Delete ${a.name}`} onClick={() => { if (confirm(`Delete ${a.name}?`)) void attempt(notify, async () => { ok(await supabase.from('agents').delete().eq('id', a.id).select()); await reload(); }); }}><Trash2 /></button>}
-      </li>
-    ))}</ul>
-    <button className="secondary" onClick={() => setEdit({})}><Plus /> New agent</button>
-  </>;
-}
-
 /* ---------- Shell ---------- */
 
 const TITLES: Record<SettingsPage, string> = {
   hub: 'Settings', profile: 'Profile', voice: 'Voice', personality: 'Personality', appearance: 'Appearance',
   integrations: 'Integrations', about: 'About', privacy: 'Privacy', support: 'Support & Services',
-  memory: 'Memory', tasks: 'Tasks', files: 'Files', agents: 'Agents', models: 'Models',
+  memory: 'Memory', tasks: 'Tasks', files: 'Files',
 };
 
 export default function Settings(props: Props) {
-  const { page, onPage, onClose, notify, prefs, setPrefs, email, agents, agentsLoaded, active, reloadAgents, onUse, onChatsCleared } = props;
+  const { page, onPage, onClose, notify, prefs, setPrefs, email, onChatsCleared } = props;
   const body: ReactNode = (() => {
     switch (page) {
       case 'hub': return <Hub notify={notify} onPage={onPage} email={email} onClose={onClose} />;
       case 'profile': return <ProfilePage notify={notify} />;
       case 'voice': return <VoicePage notify={notify} prefs={prefs} setPrefs={setPrefs} />;
-      case 'models': return <ModelsPage notify={notify} prefs={prefs} setPrefs={setPrefs} />;
       case 'personality': return <PersonalityPage notify={notify} prefs={prefs} setPrefs={setPrefs} />;
       case 'appearance': return <AppearancePage notify={notify} prefs={prefs} setPrefs={setPrefs} />;
       case 'integrations': return <IntegrationsPage notify={notify} />;
@@ -675,7 +595,6 @@ export default function Settings(props: Props) {
       case 'memory': return <MemoryPage notify={notify} prefs={prefs} />;
       case 'tasks': return <TasksPage notify={notify} />;
       case 'files': return <FilesPage notify={notify} />;
-      case 'agents': return <AgentsPage notify={notify} agents={agents} active={active} reload={reloadAgents} onUse={onUse} loaded={agentsLoaded} />;
     }
   })();
   return (

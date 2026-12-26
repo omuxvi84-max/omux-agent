@@ -136,7 +136,7 @@ await group('Files, search and memory', async () => {
   check('approved memory is saved', true);
   await closeSettings();
 });
-await group('Tasks, agents and settings', async () => {
+await group('Tasks and settings', async () => {
   await openSettings('Tasks');
   await page.fill('[aria-label="Add a task"]', 'Buy sunscreen');
   await page.keyboard.press('Enter');
@@ -144,10 +144,10 @@ await group('Tasks, agents and settings', async () => {
   await page.waitForSelector('[role=checkbox][aria-checked=true]');
   check('tasks can be added and completed', true);
   await closeSettings();
-  await openSettings('Agents');
-  await page.locator('.settings-page').getByRole('button', { name: /^Writer/ }).click();
-  await page.waitForSelector('[placeholder="Message Writer"]');
-  check('switching agent starts a chat with it', true);
+  await page.click('[aria-label="Choose model"]');
+  await page.waitForSelector('[aria-label="AI models"]');
+  await page.getByRole('option', { name: /Auto/ }).click();
+  check('models open from the chat bar', true);
   await openSettings('Profile');
   await page.getByLabel('Display name').fill('Davie');
   await page.getByRole('button', { name: 'Save profile' }).click();
@@ -168,7 +168,7 @@ await group('Tasks, agents and settings', async () => {
   await closeSettings();
 });
 await group('Settings hub', async () => {
-  const pages = ['Profile', 'Voice', 'Models', 'Personality', 'Appearance', 'Agents', 'Memory', 'Tasks', 'Files', 'Integrations', 'Support & Services', 'About', 'Privacy'];
+  const pages = ['Profile', 'Voice', 'Personality', 'Appearance', 'Memory', 'Tasks', 'Files', 'Integrations', 'Support & Services', 'About', 'Privacy'];
   const seen: string[] = [];
   await openSettings();
   for (const name of pages) {

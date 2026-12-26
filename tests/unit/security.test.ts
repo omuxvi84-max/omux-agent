@@ -6,6 +6,7 @@ const gateway = readFileSync('supabase/functions/muxi/index.ts', 'utf8');
 const speech = readFileSync('supabase/functions/muxi-speech/index.ts', 'utf8');
 const clientApi = readFileSync('src/lib/api.ts', 'utf8');
 const settings = readFileSync('src/components/Settings.tsx', 'utf8');
+const composer = readFileSync('src/components/Composer.tsx', 'utf8');
 const completion = readFileSync('supabase/migrations/20261225120000_app_completion.sql', 'utf8');
 
 const TABLES = [
@@ -85,7 +86,8 @@ describe('edge function controls', () => {
     expect(gateway).toContain('threat_lookup');
     expect(gateway).toContain('read_url');
     expect(gateway).toContain("route === 'DELETE google'");
-    expect(settings).toContain("id: 'models'");
+    expect(composer).toContain('Choose model');
+    expect(settings).not.toContain("id: 'agents'");
   });
 
   it('keeps secrets server-side and logs redacted', () => {

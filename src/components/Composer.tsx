@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, AudioLines, Brain, FileText, Globe, LoaderCircle, Plus, Square, X } from 'lucide-react';
-import { FILE_ACCEPT, upload } from '../lib/api';
-import type { Attachment } from '../lib/types';
+import { ArrowUp, AudioLines, Brain, Check, ChevronDown, Cpu, FileText, Globe, LoaderCircle, Plus, Square, X } from 'lucide-react';
+import { FILE_ACCEPT, listModels, upload } from '../lib/api';
+import type { Attachment, ModelChoice, ModelProvider } from '../lib/types';
 
 type Props = {
   name: string; busy: boolean; think: boolean; search: boolean; offline?: boolean;
   setThink: (v: boolean) => void; setSearch: (v: boolean) => void;
+  model: ModelChoice | null; setModel: (m: ModelChoice | null) => void;
   onSend: (text: string, files: Attachment[]) => Promise<boolean>; onStop: () => void; onVoice: () => void; notify: (t: string) => void;
 };
 
-export default function Composer({ name, busy, think, search, offline, setThink, setSearch, onSend, onStop, onVoice, notify }: Props) {
+export default function Composer({ name, busy, think, search, offline, setThink, setSearch, model, setModel, onSend, onStop, onVoice, notify }: Props) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(0);
@@ -52,7 +53,6 @@ export default function Composer({ name, busy, think, search, offline, setThink,
     setText('');
     setFiles([]);
     if (!await onSend(draft.text, draft.files)) {
-      // Do not lose what the user wrote.
       setText((now) => now || draft.text);
       setFiles((now) => (now.length ? now : draft.files));
     } else {
@@ -74,20 +74,83 @@ export default function Composer({ name, busy, think, search, offline, setThink,
         onChange={(e) => setText(e.target.value)}
         onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void add([...e.clipboardData.files]); } }}
         onKeyDown={(e) => {
-          // On touch keyboards Enter makes a new line; there is a send button right there.
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches) { e.preventDefault(); void send(); }
         }} />
       <div className="row">
+        <ModelPicker model={model} setModel={setModel} notify={notify} />
         <button type="button" className="pill" aria-pressed={think} onClick={() => setThink(!think)}><Brain /> DeepThink</button>
         <button type="button" className="pill" aria-pressed={search} onClick={() => setSearch(!search)}><Globe /> Search</button>
         <span className="grow" />
         <button type="button" className="icon" aria-label="Attach files" onClick={() => picker.current?.click()}><Plus /></button>
         <input ref={picker} type="file" hidden multiple accept={FILE_ACCEPT} onChange={(e) => { const picked = [...(e.target.files ?? [])]; e.target.value = ''; void add(picked); }} />
-        {/* Separate keys: reusing one element would turn Stop into Send in the middle of a tap and send again. */}
         {busy ? <button key="stop" type="button" className="send" aria-label="Stop" onClick={onStop}><Square fill="currentColor" size={14} /></button>
           : ready || uploading ? <button key="send" className="send" aria-label="Send" disabled={!ready || offline}><ArrowUp /></button>
             : <button key="talk" type="button" className="send" aria-label="Talk to Muxi" onClick={() => { if (offline) notify('You are offline. Reconnect to talk to Muxi.'); else onVoice(); }}><AudioLines /></button>}
       </div>
     </form>
+  );
+}
+
+function ModelPicker({ model, setModel, notify }: { model: ModelChoice | null; setModel: (m: ModelChoice | null) => void; notify: (t: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [query, setQuery] = useState('');
+  const [providers, setProviders] = useState<ModelProvider[]>([]);
+  const box = useRef<HTMLDivElement>(null);
+  const auto = !model?.provider || !model?.id;
+  const label = auto ? 'Auto' : model.id.replace(/:free$/i, '').split('/').pop() ?? 'Model';
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const timer = window.setTimeout(() => document.addEventListener('click', close), 0);
+    return () => { clearTimeout(timer); document.removeEventListener('click', close); };
+  }, [open]);
+
+  const load = () => {
+    setOpen((v) => !v);
+    if (loaded) return;
+    void listModels().then((data) => setProviders(Array.isArray(data?.providers) ? data.providers : [])).catch(() => notify('Models could not be loaded. Check your connection.'))
+      .finally(() => setLoaded(true));
+  };
+
+  const q = query.trim().toLowerCase();
+  const shown = providers.map((p) => ({
+    ...p,
+    models: (Array.isArray(p.models) ? p.models : []).filter((m) => !q || m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q) || p.label.toLowerCase().includes(q)),
+  })).filter((p) => p.models.length);
+
+  return (
+    <div className="model-picker" ref={box}>
+      <button type="button" className="pill" aria-haspopup="listbox" aria-expanded={open} aria-label="Choose model" onClick={load}>
+        <Cpu /> {label} <ChevronDown />
+      </button>
+      {open && (
+        <div className="model-menu" role="listbox" aria-label="AI models">
+          <p className="note">Pick Auto, or a working model. Muxi falls back if your pick is busy.</p>
+          <input type="search" aria-label="Search models" placeholder="Search models" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <button type="button" role="option" aria-selected={auto} className={auto ? 'on' : ''} onClick={() => { setModel(null); setOpen(false); }}>
+            <strong>Auto</strong><small>Fastest working model</small>{auto && <Check />}
+          </button>
+          {!loaded && <p className="note">Checking models…</p>}
+          {loaded && !shown.length && <p className="note">No models are reachable right now.</p>}
+          {shown.map((p) => (
+            <section key={p.id}>
+              <h3>{p.label}</h3>
+              {p.models.slice(0, 12).map((m) => {
+                const on = model?.provider === p.id && model?.id === m.id;
+                return (
+                  <button key={m.id} type="button" role="option" aria-selected={on} disabled={!p.configured} className={on ? 'on' : ''} onClick={() => { setModel({ provider: p.id, id: m.id }); setOpen(false); }}>
+                    <strong>{m.label}</strong>
+                    <small>{[m.free ? 'Free' : null, m.think ? 'DeepThink' : null].filter(Boolean).join(' · ') || p.label}</small>
+                    {on && <Check />}
+                  </button>
+                );
+              })}
+            </section>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

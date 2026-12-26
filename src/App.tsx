@@ -4,6 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import { ArrowDown, Bell, MessageCirclePlus, MoreHorizontal, Pencil, Pin, PinOff, Search, Settings as Gear, Trash2 } from 'lucide-react';
 import Composer from './components/Composer';
 import Logo from './components/Logo';
+import Mascot from './components/Mascot';
 import MessageItem from './components/MessageItem';
 import Notifications from './components/Notifications';
 import Onboarding from './components/Onboarding';
@@ -13,11 +14,23 @@ import Voice from './components/Voice';
 import { getProfile, ok, savePrefs } from './lib/api';
 import { readAloud, spoken } from './lib/speech';
 import { supabase } from './lib/supabase';
-import type { Agent, Approval, Conversation, Message, Prefs } from './lib/types';
+import type { Approval, Conversation, Message, Prefs } from './lib/types';
 import { useChat } from './lib/useChat';
 import { useTable } from './lib/useTable';
 
-const STARTERS = ['What can you help me with?', 'Help me plan my day', 'Explain something simply'];
+const STARTERS = [
+  { label: 'Plan my day', text: 'Help me plan my day.' },
+  { label: 'Draw something', text: 'Draw a calm picture of Lake Malawi at sunrise.' },
+  { label: 'Search today', text: 'Search the web for what is happening in Malawi today.', search: true },
+  { label: 'Explain simply', text: 'Explain something simply.' },
+];
+
+function greet(name?: string | null) {
+  const hour = new Date().getHours();
+  const part = hour < 5 || hour >= 18 ? 'Good evening' : hour < 12 ? 'Good morning' : 'Good afternoon';
+  const who = name?.trim().split(/\s+/)[0];
+  return who ? `${part}, ${who}` : part;
+}
 
 function ago(iso: string) {
   const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
@@ -40,7 +53,6 @@ export default function App() {
 
   const chat = useChat(notify);
   const conversations = useTable<Conversation>('conversations', () => supabase.from('conversations').select('id,title,pinned,agent_id,last_message_at').order('pinned', { ascending: false }).order('last_message_at', { ascending: false }).limit(200));
-  const agents = useTable<Agent>('agents', () => supabase.from('agents').select('id,name,description,instructions,is_default,icon').order('is_default', { ascending: false }).order('created_at'));
   const approvals = useTable<Approval>('approvals', () => supabase.from('approvals').select('id,summary,tool_id,status').eq('status', 'pending').eq('tool_id', 'save_memory').order('created_at'));
   const stored = useTable<{ tools: Prefs }>('preferences', () => supabase.from('preferences').select('tools'));
   const notifications = useTable<{ id: string; read_at: string | null }>('notifications', () => supabase.from('notifications').select('id,read_at').order('created_at', { ascending: false }).limit(200));
@@ -138,13 +150,10 @@ export default function App() {
   const [deciding, setDeciding] = useState('');
 
   const chats = Array.isArray(conversations.rows) ? conversations.rows : [];
-  const agentRows = Array.isArray(agents.rows) ? agents.rows : [];
   const noticeRows = Array.isArray(notifications.rows) ? notifications.rows : [];
   const pending = Array.isArray(approvals.rows) ? approvals.rows : [];
   const current = chats.find((c) => c.id === chat.conversationId);
-  const fallback = agentRows.find((a) => a.id === prefs.activeAgentId) ?? agentRows.find((a) => a.is_default);
-  const agent = chat.conversationId ? agentRows.find((a) => a.id === current?.agent_id) : fallback;
-  const name = agent && !agent.is_default ? agent.name : 'Muxi';
+  const name = 'Muxi';
   const unread = prefs.notificationsEnabled === false ? 0 : noticeRows.filter((n) => !n.read_at).length;
 
   const reader = useRef<AbortController | null>(null);
@@ -254,8 +263,9 @@ export default function App() {
         <header>
           <button className="icon burger" aria-label="Open menu" onClick={() => setDrawer(true)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M8 6h12M4 12h12M4 18h8" /></svg></button>
           <h1>
-            <span>{current?.title || 'New chat'}</span>
-            {agent && !agent.is_default && <small>{agent.name}</small>}
+            {empty
+              ? <span className="brand-pill"><Logo size={18} /> Muxi</span>
+              : <span>{current?.title || 'New chat'}</span>}
           </h1>
           <button className="icon" aria-label="New chat" onClick={() => open(null)}><MessageCirclePlus /></button>
           <button className="icon bell" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} onClick={() => setNotifs(true)}>
@@ -269,14 +279,17 @@ export default function App() {
           setAway(!pinned.current);
         }}>
           {chat.loading && !chat.messages.length ? <SkelMessages /> : empty ? <div className="hello" key={chat.viewKey}>
-            <Logo size={46} />
+            <Mascot size={168} state="idle" interactive onPress={() => { if (offline) notify('You are offline. Reconnect to talk to Muxi.'); else { hush(); setVoice(true); } }} />
+            <p className="hello-kicker">{greet(profile?.display_name)}</p>
             <h2>How can I help you today?</h2>
+            <p className="hello-sub">Chat, draw, search, read files or talk — Muxi stays with you.</p>
             <div className="starters">
-              {STARTERS.map((text) => (
-                <button key={text} type="button" className="starter" disabled={offline || chat.busy} onClick={() => {
+              {STARTERS.map((item) => (
+                <button key={item.label} type="button" className="starter" disabled={offline || chat.busy} onClick={() => {
                   hush(); pinned.current = true;
-                  void chat.send(text, [], { think, search, agentId: fallback?.id ?? null, model: prefs.model ?? null });
-                }}>{text}</button>
+                  if (item.search) setSearch(true);
+                  void chat.send(item.text, [], { think, search: item.search || search, agentId: null, model: prefs.model ?? null });
+                }}>{item.label}</button>
               ))}
             </div>
           </div> : (
@@ -302,20 +315,20 @@ export default function App() {
         {away && !empty && <button className="to-end" aria-label="Go to newest message" onClick={toEnd}><ArrowDown /></button>}
         {offline && <p className="offline" role="status">You are offline. Reconnect to talk to Muxi.</p>}
         <Composer {...{ name, think, search, setThink, setSearch, notify }} busy={chat.busy} offline={offline} onStop={chat.stop}
+          model={prefs.model ?? null} setModel={(model) => setPrefs({ model })}
           onVoice={() => { hush(); setVoice(true); }}
-          onSend={(text, files) => { hush(); pinned.current = true; return chat.send(text, files, { think, search, agentId: fallback?.id ?? null, model: prefs.model ?? null }); }} />
+          onSend={(text, files) => { hush(); pinned.current = true; return chat.send(text, files, { think, search, agentId: null, model: prefs.model ?? null }); }} />
       </main>
 
-      {settings && <Settings page={settings} onPage={setSettings} onClose={() => setSettings(null)} {...{ notify, prefs, setPrefs, email }} agents={agentRows} agentsLoaded={agents.loaded} active={fallback} reloadAgents={agents.reload}
-        onUse={(a) => { setPrefs({ activeAgentId: a.id }); setSettings(null); open(null); }}
+      {settings && <Settings page={settings} onPage={setSettings} onClose={() => setSettings(null)} {...{ notify, prefs, setPrefs, email }}
         onChatsCleared={() => { chat.stop(); open(null); void conversations.reload(); }} />}
       {notifs && <Notifications onClose={() => setNotifs(false)} notify={notify} onSelect={(n) => {
         setNotifs(false);
         const id = n.data?.conversation_id;
         if (typeof id === 'string' && id) open(id);
       }} />}
-      {voice && <Voice language={prefs.voiceLanguage ?? 'en'} setLanguage={(voiceLanguage) => setPrefs({ voiceLanguage })} voice={prefs.voice ?? 'Aoede'} setVoice={(next) => setPrefs({ voice: next })} conversationId={chat.conversationId} agentId={agent?.id ?? null}
-        onTurn={(user, muxi) => chat.addSpoken(user, muxi, agent?.id ?? null)} onClose={() => setVoice(false)} />}
+      {voice && <Voice language={prefs.voiceLanguage ?? 'en'} voice={prefs.voice ?? 'Aoede'} conversationId={chat.conversationId}
+        onTurn={(user, muxi) => chat.addSpoken(user, muxi, null)} onClose={() => setVoice(false)} />}
       {toast ? <div className="toast" role="status"><p>{toast}</p></div> : null}
     </div>
   );

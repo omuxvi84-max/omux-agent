@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { ArrowRight, Check, Sparkles } from 'lucide-react';
+import { ArrowRight, Check } from 'lucide-react';
 import { completeOnboarding } from '../lib/api';
 import { PERSONALITIES } from '../lib/style';
 import Logo from './Logo';
+import Mascot from './Mascot';
 
 const STEPS = [
   { title: 'Meet Muxi', body: 'A personal AI assistant that thinks ahead, decides for you, remembers what you approve, searches the web, reads your files and talks with you by voice.' },
@@ -42,7 +43,7 @@ export default function Onboarding({ name, onDone }: { name: string; onDone: () 
       <div className="onboard-body" key={step}>
         {step === 0 && (
           <>
-            <div className="onboard-art"><Sparkles /></div>
+            <Mascot size={140} state="idle" />
             <h1>{STEPS[0].title}</h1>
             <p>{STEPS[0].body}</p>
           </>
