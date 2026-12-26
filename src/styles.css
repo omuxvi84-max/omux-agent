@@ -203,7 +203,12 @@ hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 0; }
 .voice { position: fixed; inset: 0; z-index: 5; padding: calc(var(--top) + 12px) 24px calc(var(--bottom) + 28px); display: flex; flex-direction: column; align-items: center; gap: 12px; background: var(--sky); text-align: center; }
 .languages { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .orb { position: relative; width: min(82vw, 38vh, 360px); aspect-ratio: 1; margin: auto 0 0; display: grid; place-items: center; animation: arrive .9s var(--out) both; background: none; box-shadow: none; filter: none; }
-.orb canvas { width: 100%; height: 100%; background: transparent; }
+.orb canvas, .orb img { width: 100%; height: 100%; object-fit: contain; background: transparent; pointer-events: none; user-select: none; }
+.orb.digits img { clip-path: circle(49% at 50% 50%); transform: scale(calc(1 + var(--energy, 0) * .1)); }
+.orb.digits.listening { animation: arrive .9s var(--out) both, orb-listen 1.7s ease-in-out infinite; }
+.orb.digits.speaking { animation: none; }
+.orb.digits.connecting, .orb.digits.reconnecting, .orb.digits.closed { opacity: .5; }
+@keyframes orb-listen { 0%, 100% { scale: 1; } 50% { scale: 1.04; } }
 .splash .orb, .onboard .orb, .auth .orb, .hello .orb, .mascot-hit .orb {
   width: var(--orb-size, 168px); height: var(--orb-size, 168px); margin: 0; inset: auto; opacity: 1;
 }
