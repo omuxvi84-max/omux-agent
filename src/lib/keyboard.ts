@@ -1,31 +1,42 @@
-/** Keep the composer flush with the keyboard — never a second lift. */
+/** Fit every screen to the visible viewport so headers stay put and the
+ *  composer menu (attach, tools, send) sits on the keyboard — never under it. */
 export function watchKeyboard() {
   const root = document.documentElement;
+  let timer = 0;
   const sync = () => {
     const el = document.activeElement as HTMLElement | null;
     const typing = Boolean(el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.isContentEditable));
     const vv = window.visualViewport;
-    // Only the overlap that is still covering the layout. When the window
-    // already shrank (Android adjustResize / resizes-content) this is ~0.
-    const covered = typing && vv
-      ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop)
-      : 0;
-    root.style.setProperty('--kb', covered > 24 ? `${Math.round(covered)}px` : '0px');
+    const layout = window.innerHeight;
+    const visible = vv?.height ?? layout;
+    const offset = vv?.offsetTop ?? 0;
+    const covered = Math.max(0, layout - visible - offset);
+    const shrink = typing && covered > 40;
+    root.style.setProperty('--vvh', `${Math.round(shrink ? visible : layout)}px`);
+    root.style.setProperty('--vvo', `${Math.round(shrink ? offset : 0)}px`);
     root.classList.toggle('kb', typing);
+    if (typing) window.scrollTo(0, 0);
+  };
+  const later = () => {
+    sync();
+    window.clearTimeout(timer);
+    timer = window.setTimeout(sync, 280);
   };
   const vv = window.visualViewport;
-  vv?.addEventListener('resize', sync);
-  vv?.addEventListener('scroll', sync);
-  window.addEventListener('resize', sync);
-  document.addEventListener('focusin', sync);
-  document.addEventListener('focusout', () => requestAnimationFrame(sync));
+  vv?.addEventListener('resize', later);
+  vv?.addEventListener('scroll', later);
+  window.addEventListener('resize', later);
+  document.addEventListener('focusin', later);
+  document.addEventListener('focusout', () => requestAnimationFrame(later));
   sync();
   return () => {
-    vv?.removeEventListener('resize', sync);
-    vv?.removeEventListener('scroll', sync);
-    window.removeEventListener('resize', sync);
-    document.removeEventListener('focusin', sync);
-    root.style.setProperty('--kb', '0px');
+    window.clearTimeout(timer);
+    vv?.removeEventListener('resize', later);
+    vv?.removeEventListener('scroll', later);
+    window.removeEventListener('resize', later);
+    document.removeEventListener('focusin', later);
+    root.style.removeProperty('--vvh');
+    root.style.removeProperty('--vvo');
     root.classList.remove('kb');
   };
 }
