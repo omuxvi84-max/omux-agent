@@ -11,7 +11,7 @@ export type LiveHandlers = {
   onTurn: (user: string, muxi: string) => void;
   onEnd: (error?: string) => void;
 };
-export type LiveOptions = { language: 'en' | 'ny'; conversationId?: string; agentId?: string | null };
+export type LiveOptions = { language: 'en' | 'ny'; conversationId?: string; agentId?: string | null; voice?: string };
 
 const ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 const OUTPUT_RATE = 24_000;

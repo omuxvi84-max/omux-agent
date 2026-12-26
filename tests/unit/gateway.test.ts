@@ -18,7 +18,9 @@ beforeEach(() => {
   messages = [];
   replies = { groq: () => say('Hello'), gemini: () => say('From Gemini') };
   vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
-    const url = new URL(input); const body = init.body ? JSON.parse(String(init.body)) : {}; const method = init.method ?? 'GET';
+    const url = new URL(input); const method = init.method ?? 'GET';
+    let body: Row = {};
+    if (typeof init.body === 'string') { try { body = JSON.parse(init.body); } catch { /* binary upload */ } }
     const table = url.pathname.replace('/rest/v1/', '');
     const paged = (rows: Row[]) => {
       const offset = Number(url.searchParams.get('offset') ?? 0);
@@ -38,7 +40,10 @@ beforeEach(() => {
     if (table === 'approvals') { if (method === 'POST') approvals.push(body); return paged(approvals); }
     if (table === 'model_usage') { if (method === 'POST') usage.push(body); return paged(usage); }
     if (table === 'audit_logs' || table === 'google_connections') return json([]);
-    if (table === 'stored_files') return paged([{ object_path: `${USER}/a.pdf`, original_filename: 'a.pdf', content_type: 'application/pdf', file_size: 3 }]);
+    if (table === 'stored_files') {
+      if (method === 'POST') return json([{ id: FILE, ...body }]);
+      return paged([{ object_path: `${USER}/a.pdf`, original_filename: 'a.pdf', content_type: 'application/pdf', file_size: 3 }]);
+    }
     if (table === 'messages') {
       const id = url.searchParams.get('id')?.slice(3);
       if (method === 'POST') { const row = { id: `m${seq}`, seq: seq++, attachments: [], ...body }; messages.push(row); return json([row]); }
@@ -54,12 +59,16 @@ beforeEach(() => {
     if (url.pathname.startsWith('/storage/v1/object/authenticated/')) return new Response(new Uint8Array([1, 2, 3]));
     if (url.pathname.startsWith('/storage/v1/object/sign/')) return json({ signedURL: '/object/sign/x?token=t' });
     if (url.pathname.startsWith('/storage/v1/object/list/')) return json(storageFiles.map((name) => ({ name })));
+    if (url.pathname.startsWith('/storage/v1/object/omux-user-files/') && method === 'POST') return json({});
     if (url.pathname === '/storage/v1/object/omux-user-files' && method === 'DELETE') { storageFiles = []; return json([]); }
     if (url.host === 'api.exa.ai') return json({ results: [{ title: 'News', url: 'https://news.test/a', text: 'Kwacha steady' }] });
     if (url.host === 'www.googleapis.com' && url.pathname.startsWith('/youtube/v3/search')) {
       return json({ items: [{ id: { videoId: 'abc123xyz01' }, snippet: { title: 'Kwacha explainer', channelTitle: 'News MW' } }] });
     }
     if (url.pathname.endsWith('/auth_tokens')) { tokens.push(body); return json({ name: 'auth_tokens/abc' }); }
+    if (url.pathname.endsWith(':generateContent')) {
+      return json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: Buffer.from('PNG').toString('base64') } }] } }] });
+    }
     if (url.pathname.endsWith(':streamGenerateContent')) { native.push(body); return sse({ candidates: [{ content: { parts: [{ text: 'It is a PDF' }] } }] }); }
     if (url.pathname === '/v1beta/models') return json({ models: liveModels.map((m) => ({ name: `models/${m}`, supportedGenerationMethods: ['bidiGenerateContent'] })) });
     if (url.pathname.endsWith('/models')) {
@@ -121,6 +130,9 @@ describe('chat', () => {
     expect(messages.map((m) => [m.role, m.content, m.status])).toEqual([['user', 'hi', undefined], ['assistant', 'Hello', 'complete']]);
     expect(usage[0]).toMatchObject({ provider: 'groq', status: 'ok' });
     expect(llm[0].messages[0].content).toContain('Lives in Lilongwe');
+    expect(llm[0].messages[0].content).toContain('Mood: steady');
+    expect(llm[0].messages[0].content).toContain('generate_image');
+    expect(llm[0].messages[0].content).toContain('set_style');
   });
 
   it('sends the newest 40 messages in reading order, not the oldest', async () => {
@@ -156,6 +168,25 @@ describe('chat', () => {
     expect(approvals[0]).toMatchObject({ tool_id: 'save_memory', input: { content: 'Likes tea' } });
     expect(out.find((e) => e.type === 'tool')).toMatchObject({ status: 'awaiting_approval' });
     expect(out.at(-1)!.message.content).toBe('Please approve it');
+  });
+
+  it('draws a picture into private storage and attaches it to the message', async () => {
+    replies.groq = (body) => body.messages.at(-1).role === 'tool' ? say('Here is the picture.') : sse(
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'img1', function: { name: 'generate_image', arguments: '{"prompt":"A baobab at dusk"}' } }] } }] },
+      '[DONE]');
+    const out = await events(await call('chat', { content: 'draw a baobab' }));
+    expect(out.find((e) => e.type === 'tool')).toMatchObject({ name: 'generate_image', status: 'done' });
+    expect(out.at(-1)!.message.metadata.images).toEqual([{ id: FILE, alt: 'A baobab at dusk' }]);
+    expect(out.at(-1)!.message.content).toBe('Here is the picture.');
+  });
+
+  it('changes theme and mood immediately', async () => {
+    replies.groq = (body) => body.messages.at(-1).role === 'tool' ? say('Switched to light and calm.') : sse(
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'st1', function: { name: 'set_style', arguments: '{"theme":"light","mood":"calm"}' } }] } }] },
+      '[DONE]');
+    const out = await events(await call('chat', { content: 'use the light theme and a calm mood' }));
+    expect(out.find((e) => e.type === 'tool')).toMatchObject({ name: 'set_style', status: 'done' });
+    expect(out.at(-1)!.message.content).toBe('Switched to light and calm.');
   });
 
   it('searches when asked and returns the sources', async () => {
@@ -218,6 +249,12 @@ describe('live', () => {
     expect(tokens[0].uses).toBe(1);
     expect(tokens[0].bidiGenerateContentSetup.model).toBe('models/gemini-4-live');
     expect(tokens[0].bidiGenerateContentSetup.systemInstruction.parts[0].text).toContain('Chichewa');
+    expect(tokens[0].bidiGenerateContentSetup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName).toBe('Aoede');
+  });
+
+  it('uses the live voice the client asked for mid-conversation', async () => {
+    await call('live', { language: 'en', voice: 'Puck' });
+    expect(tokens[0].bidiGenerateContentSetup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName).toBe('Puck');
   });
   it('prefers models the key can reach', () => {
     expect(choose(['a', 'b'], ['b'])).toEqual(['b']);

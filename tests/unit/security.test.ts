@@ -118,7 +118,7 @@ describe('edge function controls', () => {
   });
 
   it('runs every tool the model is allowed to call', () => {
-    for (const name of ['web_search', 'youtube_search', 'threat_lookup', 'read_url', 'propose_memory', 'create_task', 'list_tasks', 'google_calendar', 'google_gmail', 'google_drive', 'google_sheets']) {
+    for (const name of ['web_search', 'youtube_search', 'threat_lookup', 'read_url', 'generate_image', 'set_style', 'propose_memory', 'create_task', 'list_tasks', 'google_calendar', 'google_gmail', 'google_drive', 'google_sheets']) {
       expect(gateway).toContain(`name === '${name}'`);
     }
   });

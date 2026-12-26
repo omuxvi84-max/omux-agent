@@ -1,20 +1,13 @@
 import { useState } from 'react';
 import { ArrowRight, Check, Sparkles } from 'lucide-react';
 import { completeOnboarding } from '../lib/api';
+import { PERSONALITIES } from '../lib/style';
 import Logo from './Logo';
 
 const STEPS = [
   { title: 'Meet Muxi', body: 'A personal AI assistant that thinks ahead, decides for you, remembers what you approve, searches the web, reads your files and talks with you by voice.' },
   { title: 'Make it yours', body: 'Choose how Muxi speaks to you. You can change this any time in Settings.' },
   { title: 'You are in control', body: 'Your chats, files and memories belong to you. Export or delete them whenever you like.' },
-];
-
-const PERSONALITIES: [string, string, string][] = [
-  ['balanced', 'Balanced', 'Warm, clear and practical'],
-  ['focus', 'Short and direct', 'Leads with the answer'],
-  ['coach', 'Encouraging coach', 'Helps you see the next step'],
-  ['creative', 'Creative', 'Offers unexpected angles'],
-  ['professional', 'Professional', 'Polished and structured'],
 ];
 
 export default function Onboarding({ name, onDone }: { name: string; onDone: () => void }) {

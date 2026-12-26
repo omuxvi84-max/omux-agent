@@ -9,6 +9,7 @@ import {
   removeFile, savePrefs, saveProfile, upload, uploadAvatar, userId, getProfile,
 } from '../lib/api';
 import { DEFAULT_VOICE, READING_VOICES } from '../lib/config';
+import { LIVE_VOICES, MOODS, PERSONALITIES, THEMES } from '../lib/style';
 import { readAloud } from '../lib/speech';
 import { supabase } from '../lib/supabase';
 import type { Agent, Appearance, Memory, ModelProvider, Prefs, Profile, StoredFile, Task } from '../lib/types';
@@ -50,9 +51,9 @@ const GROUPS: { title: string; items: { id: SettingsPage; label: string; hint: s
     ],
   },
   {
-    title: 'Assistant',
+    title: 'Features',
     items: [
-      { id: 'personality', label: 'Personality', hint: 'How Muxi talks and behaves', icon: Sparkles },
+      { id: 'personality', label: 'Personality', hint: 'Tone, mood and memory', icon: Sparkles },
       { id: 'voice', label: 'Voice', hint: 'Live voice, reading voice and speed', icon: Volume2 },
       { id: 'models', label: 'Models', hint: 'Choose which AI model Muxi uses', icon: Cpu },
       { id: 'appearance', label: 'Appearance', hint: 'Theme, accent and text size', icon: Palette },
@@ -88,7 +89,7 @@ function Hub({ onPage, email, onClose }: Common & { onPage: (p: SettingsPage) =>
       {GROUPS.map((group) => (
         <section key={group.title} className="settings-group">
           <h3>{group.title}</h3>
-          <div className="settings-list">
+          <div className={group.title === 'Features' ? 'feature-grid' : 'settings-list'}>
             {group.items.map(({ id, label, hint, icon: Icon }) => (
               <button key={id} type="button" className="settings-row" onClick={() => onPage(id)}>
                 <span className="settings-icon"><Icon /></span>
@@ -194,8 +195,6 @@ function ProfilePage({ notify }: Common) {
 
 /* ---------- Voice ---------- */
 
-const VOICES = ['Aoede', 'Kore', 'Puck', 'Charon'];
-
 function VoicePage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPrefs: (p: Prefs) => void }) {
   const readingVoice = prefs.readingVoice ?? DEFAULT_VOICE;
   const [playing, setPlaying] = useState(false);
@@ -211,7 +210,15 @@ function VoicePage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPref
   };
   return (
     <div className="fields">
-      <label htmlFor="voice-live">Live voice<select id="voice-live" value={prefs.voice ?? 'Aoede'} onChange={(e) => setPrefs({ voice: e.target.value })}>{VOICES.map((v) => <option key={v}>{v}</option>)}</select></label>
+      <div className="choice-grid" role="radiogroup" aria-label="Live voice">
+        {LIVE_VOICES.map((id) => (
+          <button key={id} type="button" role="radio" aria-checked={(prefs.voice ?? 'Aoede') === id}
+            className={(prefs.voice ?? 'Aoede') === id ? 'choice on' : 'choice'} onClick={() => setPrefs({ voice: id })}>
+            <strong>{id}</strong><small>Live conversation</small>
+            {(prefs.voice ?? 'Aoede') === id && <Check className="choice-tick" />}
+          </button>
+        ))}
+      </div>
       <label htmlFor="voice-language">Live language<select id="voice-language" value={prefs.voiceLanguage ?? 'en'} onChange={(e) => setPrefs({ voiceLanguage: e.target.value as 'en' | 'ny' })}><option value="en">English</option><option value="ny">Chichewa</option></select></label>
       <label htmlFor="voice-reading">Reading voice<select id="voice-reading" value={readingVoice} onChange={(e) => setPrefs({ readingVoice: e.target.value })}>{Object.entries(READING_VOICES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
       <label htmlFor="voice-speed">Reading speed<select id="voice-speed" value={prefs.readingRate ?? 1} onChange={(e) => setPrefs({ readingRate: Number(e.target.value) })}><option value={0.85}>Slower</option><option value={1}>Normal</option><option value={1.2}>Faster</option></select></label>
@@ -277,41 +284,43 @@ function ModelsPage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPre
 
 /* ---------- Personality ---------- */
 
-const PERSONALITIES: [string, string, string][] = [
-  ['balanced', 'Balanced', 'Warm, clear and practical'],
-  ['focus', 'Short and direct', 'Leads with the answer, skips pleasantries'],
-  ['coach', 'Encouraging coach', 'Reflective, helps you see the next step'],
-  ['creative', 'Creative', 'Imaginative, offers unexpected angles'],
-  ['professional', 'Professional', 'Polished, structured and business-ready'],
-];
-
 function PersonalityPage({ prefs, setPrefs }: Common & { prefs: Prefs; setPrefs: (p: Prefs) => void }) {
   return (
     <div className="fields">
-      <div className="choice-grid" role="radiogroup" aria-label="Personality">
-        {PERSONALITIES.map(([id, label, hint]) => (
-          <button key={id} type="button" role="radio" aria-checked={(prefs.personality ?? 'balanced') === id}
-            className={(prefs.personality ?? 'balanced') === id ? 'choice on' : 'choice'} onClick={() => setPrefs({ personality: id })}>
-            <strong>{label}</strong><small>{hint}</small>
-            {(prefs.personality ?? 'balanced') === id && <Check className="choice-tick" />}
-          </button>
-        ))}
-      </div>
+      <section className="settings-group">
+        <h3>Personality</h3>
+        <div className="choice-grid" role="radiogroup" aria-label="Personality">
+          {PERSONALITIES.map(([id, label, hint]) => (
+            <button key={id} type="button" role="radio" aria-checked={(prefs.personality ?? 'balanced') === id}
+              className={(prefs.personality ?? 'balanced') === id ? 'choice on' : 'choice'} onClick={() => setPrefs({ personality: id })}>
+              <strong>{label}</strong><small>{hint}</small>
+              {(prefs.personality ?? 'balanced') === id && <Check className="choice-tick" />}
+            </button>
+          ))}
+        </div>
+      </section>
+      <section className="settings-group">
+        <h3>Mood</h3>
+        <div className="choice-grid" role="radiogroup" aria-label="Mood">
+          {MOODS.map(([id, label, hint]) => (
+            <button key={id} type="button" role="radio" aria-checked={(prefs.mood ?? 'steady') === id}
+              className={(prefs.mood ?? 'steady') === id ? 'choice on' : 'choice'} onClick={() => setPrefs({ mood: id })}>
+              <strong>{label}</strong><small>{hint}</small>
+              {(prefs.mood ?? 'steady') === id && <Check className="choice-tick" />}
+            </button>
+          ))}
+        </div>
+      </section>
       <label className="switch">Use memory in chats
         <input type="checkbox" role="switch" checked={prefs.memoryEnabled !== false} onChange={(e) => setPrefs({ memoryEnabled: e.target.checked })} />
       </label>
-      <p className="note">Personality changes how Muxi writes and speaks. Memory lets Muxi recall facts you asked it to remember.</p>
+      <p className="note">Personality and mood change how Muxi writes and speaks. You can also ask Muxi to switch them. Memory lets Muxi recall facts you asked it to remember.</p>
     </div>
   );
 }
 
 /* ---------- Appearance ---------- */
 
-const THEMES: [Appearance['theme'] & string, string, string][] = [
-  ['midnight', 'Midnight', 'Deep blue and violet'],
-  ['aurora', 'Aurora', 'Teal and emerald glow'],
-  ['dawn', 'Dawn', 'Warm rose and amber'],
-];
 const ACCENTS: [Appearance['accent'] & string, string][] = [
   ['indigo', 'Indigo'], ['violet', 'Violet'], ['teal', 'Teal'], ['rose', 'Rose'],
 ];
@@ -324,7 +333,7 @@ function AppearancePage({ prefs, setPrefs }: Common & { prefs: Prefs; setPrefs: 
       <div className="choice-grid" role="radiogroup" aria-label="Theme">
         {THEMES.map(([id, label, hint]) => (
           <button key={id} type="button" role="radio" aria-checked={(look.theme ?? 'midnight') === id}
-            className={(look.theme ?? 'midnight') === id ? 'choice on' : 'choice'} onClick={() => patch({ theme: id })}>
+            className={(look.theme ?? 'midnight') === id ? 'choice on' : 'choice'} onClick={() => patch({ theme: id as Appearance['theme'] })}>
             <span className={`swatch theme-${id}`} aria-hidden="true" />
             <strong>{label}</strong><small>{hint}</small>
             {(look.theme ?? 'midnight') === id && <Check className="choice-tick" />}
@@ -391,7 +400,7 @@ function IntegrationsPage({ notify }: Common) {
       </div>
       <div className="integration-card">
         <div className="integration-head"><span className="settings-icon"><Sparkles /></span><div><strong>Built in</strong><small>Always on for your account</small></div></div>
-        <p className="note">Web search, YouTube, file reading, threat lookup for public hosts, live voice and read-aloud. No extra connection needed.</p>
+        <p className="note">Web search, YouTube, file reading, image generation, threat lookup for public hosts, live voice and read-aloud. No extra connection needed.</p>
       </div>
       <p className="note">Muxi only reads what you approve. Tokens are stored encrypted on the server and never sent to the app.</p>
     </div>
@@ -409,12 +418,15 @@ function AboutPage() {
         <p>Version 1.0.0</p>
       </div>
       <p className="note">Muxi is a personal AI assistant by Omux VI. It thinks ahead, decides, learns from what you approve, chats, searches the web, finds videos, reads files and talks with you by voice.</p>
-      <ul className="about-list">
-        <li><strong>Chat</strong><span>Streaming answers with sources, charts and file reading</span></li>
-        <li><strong>Voice</strong><span>Live conversation you can interrupt, plus read-aloud</span></li>
-        <li><strong>Memory</strong><span>Facts you approve, editable and clearable</span></li>
+      <h3 className="section-title">Features</h3>
+      <ul className="feature-grid about-list">
+        <li><strong>Chat</strong><span>Streaming answers with sources, charts, images and file reading</span></li>
+        <li><strong>Images</strong><span>Muxi draws pictures when you ask, stored privately in your files</span></li>
+        <li><strong>Voice</strong><span>Live conversation you can interrupt and change voice mid-call</span></li>
+        <li><strong>Mood</strong><span>Steady, calm, focused, warm, serious or bright — fully wired</span></li>
+        <li><strong>Themes</strong><span>Midnight, Aurora, Dawn, Light, Neumorph and Glass</span></li>
         <li><strong>Models</strong><span>Pick Auto or a working model from every connected provider</span></li>
-        <li><strong>Tools</strong><span>Web search, YouTube, page reading, tasks, memory, threat lookup and Google</span></li>
+        <li><strong>Tools</strong><span>Search, YouTube, pages, tasks, memory, threat lookup, Google, style changes</span></li>
         <li><strong>Privacy</strong><span>Your data stays in your account and can be exported or deleted</span></li>
       </ul>
       <p className="note">Muxi is by Omux VI.</p>

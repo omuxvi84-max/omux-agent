@@ -4,12 +4,15 @@ import Orb from './Orb';
 import { LiveSession, type LiveState } from '../lib/live';
 
 type Props = {
-  language: 'en' | 'ny'; setLanguage: (l: 'en' | 'ny') => void; conversationId: string | null; agentId: string | null;
+  language: 'en' | 'ny'; setLanguage: (l: 'en' | 'ny') => void;
+  voice: string; setVoice: (v: string) => void;
+  conversationId: string | null; agentId: string | null;
   onTurn: (user: string, muxi: string) => void; onClose: () => void;
 };
+const VOICES = ['Aoede', 'Kore', 'Puck', 'Charon'] as const;
 const LABEL: Record<LiveState, string> = { connecting: 'Connecting', listening: 'Listening', speaking: 'Speaking. Talk any time to interrupt.', reconnecting: 'Reconnecting', closed: 'Voice ended' };
 
-export default function Voice({ language, setLanguage, conversationId, agentId, onTurn, onClose }: Props) {
+export default function Voice({ language, setLanguage, voice, setVoice, conversationId, agentId, onTurn, onClose }: Props) {
   const [state, setState] = useState<LiveState>('connecting');
   const [caption, setCaption] = useState({ user: '', muxi: '' });
   const [error, setError] = useState('');
@@ -21,12 +24,12 @@ export default function Voice({ language, setLanguage, conversationId, agentId, 
   const turn = useRef(onTurn);
   turn.current = onTurn;
 
-  const start = (lang: 'en' | 'ny') => {
+  const start = (lang: 'en' | 'ny', voiceName = voice) => {
     session.current?.stop();
     setError('');
     setMuted(false);
     setCaption({ user: '', muxi: '' });
-    const live: LiveSession = new LiveSession({ language: lang, conversationId: conversationId ?? undefined, agentId }, {
+    const live: LiveSession = new LiveSession({ language: lang, voice: voiceName, conversationId: conversationId ?? undefined, agentId }, {
       onState: (s) => { if (session.current === live) setState(s); },
       onCaption: (user, muxi) => { if (session.current === live) setCaption({ user, muxi }); },
       onTurn: (user, muxi) => turn.current(user, muxi),
@@ -46,7 +49,12 @@ export default function Voice({ language, setLanguage, conversationId, agentId, 
     <div className="voice" role="dialog" aria-modal="true" aria-label="Voice chat">
       <div className="languages" role="group" aria-label="Language">
         {([['en', 'English'], ['ny', 'Chichewa']] as const).map(([id, label]) => (
-          <button key={id} className="pill" aria-pressed={language === id} onClick={() => { if (id !== language) { setLanguage(id); start(id); } }}>{label}</button>
+          <button key={id} className="pill" aria-pressed={language === id} onClick={() => { if (id !== language) { setLanguage(id); start(id, voice); } }}>{label}</button>
+        ))}
+      </div>
+      <div className="languages" role="group" aria-label="Voice">
+        {VOICES.map((id) => (
+          <button key={id} className="pill" aria-pressed={voice === id} onClick={() => { if (id !== voice) { setVoice(id); start(language, id); } }}>{id}</button>
         ))}
       </div>
       <Orb state={error ? 'closed' : state} energy={energy} />

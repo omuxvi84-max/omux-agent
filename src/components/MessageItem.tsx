@@ -3,7 +3,7 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, Copy, FileText, LoaderCircle, RotateCcw, Volume2 } from 'lucide-react';
 import { previewAttachment } from '../lib/api';
-import type { Attachment, Message, Video } from '../lib/types';
+import type { Attachment, GeneratedImage, Message, Video } from '../lib/types';
 
 // Turns [1] and 【1】 into links to the matching source.
 function cite(message: Message): string {
@@ -128,6 +128,7 @@ function MessageItem({ message: m, last, status, reading, onRetry, onSpeak }: Pr
   }
   const streaming = m.status === 'streaming';
   const videos = youtubeVideos(m.content, m.metadata?.videos ?? []);
+  const pictures = (m.metadata?.images ?? []) as GeneratedImage[];
   const copy = async () => {
     try { await navigator.clipboard.writeText(m.content); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* clipboard blocked */ }
   };
@@ -147,6 +148,7 @@ function MessageItem({ message: m, last, status, reading, onRetry, onSpeak }: Pr
           },
         }}>{cite(m)}</Markdown>
       )}
+      {pictures.length > 0 && <div className="yt-list">{pictures.map((img) => <FileChip key={img.id} file={{ id: img.id, name: img.alt, type: 'image/png' }} />)}</div>}
       {videos.length > 0 && <div className="yt-list">{videos.map((v) => <VideoCard key={v.id} video={v} />)}</div>}
       {streaming && (!m.content || status) && <p className="working">{status || 'Thinking'}</p>}
       {m.status === 'error' && <p className="note bad" role="alert">{m.error || 'Something went wrong.'}</p>}
