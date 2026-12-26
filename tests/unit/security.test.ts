@@ -10,6 +10,7 @@ const composer = readFileSync('src/components/Composer.tsx', 'utf8');
 const html = readFileSync('index.html', 'utf8');
 const vercel = readFileSync('vercel.json', 'utf8');
 const completion = readFileSync('supabase/migrations/20261225120000_app_completion.sql', 'utf8');
+const jobs = readFileSync('supabase/migrations/20261226010000_scheduled_jobs.sql', 'utf8');
 
 const TABLES = [
   'profiles', 'conversations', 'messages', 'memories', 'agents', 'tasks',
@@ -70,6 +71,20 @@ describe('app completion migration', () => {
   });
 });
 
+describe('scheduled jobs migration', () => {
+  it('protects jobs and runs with owner-only policies', () => {
+    for (const table of ['scheduled_jobs', 'job_runs']) {
+      expect(jobs).toContain(`alter table public.${table} enable row level security`);
+      expect(jobs).toContain(`create policy ${table}_select_own`);
+      expect(jobs).toContain(`create policy ${table}_insert_own`);
+    }
+    expect(jobs).toContain('create policy scheduled_jobs_update_own');
+    expect(jobs).toContain('create policy scheduled_jobs_delete_own');
+    expect(jobs).not.toContain('create policy job_runs_update_own');
+    expect(jobs).toContain("schedule in ('hourly', 'daily', 'weekly')");
+  });
+});
+
 describe('edge function controls', () => {
   it('uses an origin allowlist instead of a wildcard', () => {
     expect(gateway).not.toMatch(/Access-Control-Allow-Origin['"]?\s*:\s*['"]\*/);
@@ -81,6 +96,8 @@ describe('edge function controls', () => {
     expect(gateway).toContain('Permissions-Policy');
     expect(html).toContain('Content-Security-Policy');
     expect(html).toContain("frame-ancestors 'none'");
+    expect(html).toContain('https://www.youtube.com');
+    expect(html).toContain('strict-origin-when-cross-origin');
     expect(vercel).toContain('X-Frame-Options');
     expect(vercel).toContain('nosniff');
   });
@@ -136,7 +153,7 @@ describe('edge function controls', () => {
   it('connects every client gateway call to a muxi route', () => {
     const calls = [...clientApi.matchAll(/gateway\('([^']+)', '([A-Z]+)'/g)];
     expect(calls.map(([, path, method]) => `${method} ${path}`)).toEqual([
-      'GET models', 'POST chat', 'GET google-status', 'GET google-start', 'DELETE google',
+      'GET models', 'POST jobs-tick', 'POST chat', 'GET google-status', 'GET google-start', 'DELETE google',
       'POST live', 'DELETE account', 'GET export',
     ]);
     for (const [, path, method] of calls) {
@@ -145,7 +162,7 @@ describe('edge function controls', () => {
   });
 
   it('runs every tool the model is allowed to call', () => {
-    for (const name of ['web_search', 'youtube_search', 'threat_lookup', 'read_url', 'generate_image', 'set_style', 'propose_memory', 'create_task', 'list_tasks', 'update_task', 'delete_task', 'list_memories', 'update_memory', 'forget_memory', 'list_files', 'list_chats', 'rename_chat', 'google_calendar', 'google_gmail', 'google_drive', 'google_sheets']) {
+    for (const name of ['web_search', 'youtube_search', 'threat_lookup', 'read_url', 'generate_image', 'set_style', 'propose_memory', 'create_task', 'list_tasks', 'update_task', 'delete_task', 'create_job', 'list_jobs', 'update_job', 'delete_job', 'list_memories', 'update_memory', 'forget_memory', 'list_files', 'list_chats', 'rename_chat', 'google_calendar', 'google_gmail', 'google_drive', 'google_sheets']) {
       expect(gateway).toContain(`name === '${name}'`);
     }
   });

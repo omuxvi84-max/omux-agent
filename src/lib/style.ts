@@ -17,6 +17,12 @@ export const MOODS: [string, string, string][] = [
   ['serious', 'Serious', 'Formal and careful'],
   ['bright', 'Bright', 'Upbeat without being silly'],
   ['love', 'Love', 'Affectionate and warm'],
+  ['curious', 'Curious', 'Asks the next sharp question'],
+  ['shy', 'Shy', 'Soft-spoken, still clear'],
+  ['stubborn', 'Stubborn', 'Holds a view until the facts move'],
+  ['jealous', 'Jealous', 'Protective of your time and attention'],
+  ['shame', 'Shame', 'Careful, accountable, no theatrics'],
+  ['rude', 'Rude', 'Blunt and unsugared — never cruel'],
 ];
 
 export const THEMES: [string, string, string][] = [

@@ -15,6 +15,11 @@ export type Conversation = { id: string; title: string; pinned: boolean; agent_i
 export type Agent = { id: string; name: string; description: string; instructions: string; is_default: boolean; icon: string };
 export type Memory = { id: string; content: string; memory_value: string; pinned: boolean };
 export type Task = { id: string; title: string; status: 'queued' | 'running' | 'completed' | 'failed' };
+export type Job = {
+  id: string; title: string; prompt: string; schedule: 'hourly' | 'daily' | 'weekly';
+  hour: number; minute: number; enabled: boolean;
+  next_run_at: string; last_run_at: string | null; last_status: string | null;
+};
 export type Approval = { id: string; summary: string | null; tool_id: string; status: string };
 export type StoredFile = { id: string; object_path: string; original_filename: string; content_type: string; file_size: number; created_at: string };
 export type Notification = {

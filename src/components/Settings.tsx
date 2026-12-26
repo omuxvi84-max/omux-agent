@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
-  ArrowLeft, Brain, Check, Cloud, FileText, Info, ListChecks, Palette, Pencil, Pin, PinOff,
+  ArrowLeft, Brain, Check, Clock, Cloud, FileText, Info, ListChecks, Palette, Pencil, Pin, PinOff,
   Plus, Shield, Sparkles, Square, Trash2, User, Volume2, X, LifeBuoy, LogOut, Download, Camera,
 } from 'lucide-react';
 import {
@@ -12,7 +12,7 @@ import { DEFAULT_VOICE, READING_VOICES } from '../lib/config';
 import { LIVE_VOICES, MOODS, PERSONALITIES, THEMES } from '../lib/style';
 import { readAloud } from '../lib/speech';
 import { supabase } from '../lib/supabase';
-import type { Appearance, Memory, Prefs, Profile, StoredFile, Task } from '../lib/types';
+import type { Appearance, Job, Memory, Prefs, Profile, StoredFile, Task } from '../lib/types';
 import { friendlyAuthError, passwordStrength, validUsername } from '../lib/validation';
 import { useTable } from '../lib/useTable';
 import Support from './Support';
@@ -20,7 +20,7 @@ import { SkelAccount, SkelCards, SkelForm, SkelList } from './Skeleton';
 
 export type SettingsPage =
   | 'hub' | 'profile' | 'voice' | 'personality' | 'appearance' | 'integrations'
-  | 'about' | 'privacy' | 'support' | 'memory' | 'tasks' | 'files';
+  | 'about' | 'privacy' | 'support' | 'memory' | 'tasks' | 'jobs' | 'files';
 
 type Common = { notify: (t: string) => void };
 type Props = Common & {
@@ -62,6 +62,7 @@ const GROUPS: { title: string; items: { id: SettingsPage; label: string; hint: s
     items: [
       { id: 'memory', label: 'Memory', hint: 'Facts you asked Muxi to keep', icon: Brain },
       { id: 'tasks', label: 'Tasks', hint: 'Things Muxi is tracking for you', icon: ListChecks },
+      { id: 'jobs', label: 'Jobs', hint: 'Things Muxi runs on its own', icon: Clock },
       { id: 'files', label: 'Files', hint: 'Pictures and documents you shared', icon: FileText },
     ],
   },
@@ -369,16 +370,16 @@ function AboutPage() {
         <h2>Muxi</h2>
         <p>Version 1.0.0</p>
       </div>
-      <p className="note">Muxi is a personal AI assistant by Omux VI. It thinks ahead, decides, learns from what you approve, chats, draws, searches the web, finds videos, reads files and talks with you by voice — even if you leave the app mid-call.</p>
+      <p className="note">Muxi is a personal AI assistant by Omux VI. It thinks ahead, decides, learns from what you approve, chats, draws, searches the web, finds videos, runs scheduled jobs, reads files and talks with you by voice — even if you leave the app mid-call.</p>
       <h3 className="section-title">Features</h3>
       <ul className="feature-grid about-list">
         <li><strong>Chat</strong><span>Streaming answers with sources, charts, images and file reading</span></li>
         <li><strong>Images</strong><span>Muxi draws pictures when you ask, stored privately in your files</span></li>
         <li><strong>Voice</strong><span>Live talk with a mouth-synced companion you can interrupt</span></li>
-        <li><strong>Mood</strong><span>Steady, calm, focused, warm, serious or bright</span></li>
-        <li><strong>Themes</strong><span>Midnight, Aurora, Dawn, Light, Neumorph and Glass</span></li>
+        <li><strong>Mood</strong><span>Steady, calm, focused, warm, serious, bright, love, curious, shy, stubborn, jealous, shame or rude</span></li>
+        <li><strong>Themes</strong><span>Midnight, Aurora, Dawn, Light, Neumorph, Glass and more</span></li>
         <li><strong>Models</strong><span>Pick Auto or a working model from the chat bar</span></li>
-        <li><strong>Tools</strong><span>Search, YouTube, pages, tasks, memory, threat lookup, Google, style changes</span></li>
+        <li><strong>Tools</strong><span>Search, YouTube, pages, tasks, jobs, memory, threat lookup, Google, style changes</span></li>
         <li><strong>Privacy</strong><span>Your data stays in your account and can be exported or deleted</span></li>
       </ul>
       <p className="note">Muxi is by Omux VI.</p>
@@ -533,6 +534,34 @@ function TasksPage({ notify }: Common) {
   </>;
 }
 
+function JobsPage({ notify }: Common) {
+  const { rows, loaded, reload } = useTable<Job>('scheduled_jobs', () => supabase.from('scheduled_jobs').select('id,title,prompt,schedule,hour,minute,enabled,next_run_at,last_run_at,last_status').order('created_at', { ascending: false }).limit(100));
+  const change = (work: () => Promise<unknown>) => attempt(notify, async () => { await work(); await reload(); });
+  const when = (iso: string | null) => {
+    if (!iso) return '';
+    const at = new Date(iso);
+    if (!Number.isFinite(at.getTime())) return '';
+    return at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  };
+  return <>
+    <p className="note">Muxi can search, brief and check on a schedule without being asked each time. Ask in chat, or add a daily job here.</p>
+    <AddLine label="Something Muxi should do every day" onAdd={(prompt) => change(async () => ok(await supabase.from('scheduled_jobs').insert({
+      user_id: await userId(), title: prompt.slice(0, 80), prompt, schedule: 'daily', hour: 8, minute: 0,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      next_run_at: new Date(Date.now() + 86_400_000).toISOString(),
+    }).select()))} />
+    {!loaded && <SkelList rows={4} label="Loading jobs" />}
+    {loaded && !rows.length && <p className="empty">No scheduled jobs yet. You can also ask Muxi to run something every day.</p>}
+    <ul className="list">{rows.map((j) => (
+      <li key={j.id} className={j.enabled ? '' : 'done'}>
+        <span className="main">{j.title}<small>{j.schedule}{j.last_run_at ? ` · last ${when(j.last_run_at)}` : ` · next ${when(j.next_run_at)}`}{j.last_status === 'error' ? ' · last run failed' : ''}</small></span>
+        <button className="icon" aria-label={j.enabled ? `Pause ${j.title}` : `Resume ${j.title}`} onClick={() => change(async () => ok(await supabase.from('scheduled_jobs').update({ enabled: !j.enabled }).eq('id', j.id).select()))}>{j.enabled ? <Square /> : <Clock />}</button>
+        <button className="icon" aria-label={`Delete ${j.title}`} onClick={() => change(async () => ok(await supabase.from('scheduled_jobs').delete().eq('id', j.id).select()))}><Trash2 /></button>
+      </li>
+    ))}</ul>
+  </>;
+}
+
 function FilesPage({ notify }: Common) {
   const { rows, loaded, reload } = useTable<StoredFile>('stored_files', () => supabase.from('stored_files').select('id,object_path,original_filename,content_type,file_size,created_at').order('created_at', { ascending: false }));
   const picker = useRef<HTMLInputElement>(null);
@@ -576,7 +605,7 @@ function FilesPage({ notify }: Common) {
 const TITLES: Record<SettingsPage, string> = {
   hub: 'Account', profile: 'Profile', voice: 'Voice', personality: 'Personality', appearance: 'Appearance',
   integrations: 'Integrations', about: 'About', privacy: 'Privacy', support: 'Support & Services',
-  memory: 'Memory', tasks: 'Tasks', files: 'Files',
+  memory: 'Memory', tasks: 'Tasks', jobs: 'Jobs', files: 'Files',
 };
 
 export default function Settings(props: Props) {
@@ -594,6 +623,7 @@ export default function Settings(props: Props) {
       case 'support': return <Support notify={notify} />;
       case 'memory': return <MemoryPage notify={notify} prefs={prefs} />;
       case 'tasks': return <TasksPage notify={notify} />;
+      case 'jobs': return <JobsPage notify={notify} />;
       case 'files': return <FilesPage notify={notify} />;
     }
   })();
