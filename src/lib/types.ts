@@ -50,4 +50,5 @@ export type Prefs = {
   notificationsEnabled?: boolean;
   onboardingDone?: boolean;
   model?: ModelChoice | null;
+  disabledTools?: string[];
 };

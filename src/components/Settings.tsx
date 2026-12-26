@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Capacitor } from '@capacitor/core';
 import {
   ArrowLeft, Brain, Check, Clock, Cloud, FileText, Info, ListChecks, Palette, Pencil, Pin, PinOff,
-  Plus, Shield, Sparkles, Square, Trash2, User, Volume2, X, LifeBuoy, LogOut, Download, Camera,
+  Plus, Shield, Sparkles, Square, Trash2, User, Volume2, Wrench, X, LifeBuoy, LogOut, Download, Camera,
 } from 'lucide-react';
 import {
-  clearMemories, deleteAccount, deleteAllChats, exportData, FILE_ACCEPT, googleDisconnect, googleStart, googleStatus, ok, openFile, removeAvatar,
+  clearMemories, deleteAccount, deleteAllChats, exportData, FILE_ACCEPT, googleDisconnect, googleStart, googleStatus, listTools, ok, openFile, removeAvatar,
   removeFile, saveProfile, upload, uploadAvatar, userId, getProfile,
 } from '../lib/api';
 import { DEFAULT_VOICE, READING_VOICES } from '../lib/config';
@@ -13,6 +13,7 @@ import { LIVE_VOICES, MOODS, PERSONALITIES, THEMES } from '../lib/style';
 import { readAloud } from '../lib/speech';
 import { supabase } from '../lib/supabase';
 import type { Appearance, Job, Memory, Prefs, Profile, StoredFile, Task } from '../lib/types';
+import type { ToolCatalog } from '../lib/api';
 import { friendlyAuthError, passwordStrength, validUsername } from '../lib/validation';
 import { useTable } from '../lib/useTable';
 import Support from './Support';
@@ -20,7 +21,7 @@ import { SkelAccount, SkelCards, SkelForm, SkelList } from './Skeleton';
 
 export type SettingsPage =
   | 'hub' | 'profile' | 'voice' | 'personality' | 'appearance' | 'integrations'
-  | 'about' | 'privacy' | 'support' | 'memory' | 'tasks' | 'jobs' | 'files';
+  | 'about' | 'privacy' | 'support' | 'memory' | 'tasks' | 'jobs' | 'files' | 'tools';
 
 type Common = { notify: (t: string) => void };
 type Props = Common & {
@@ -64,6 +65,7 @@ const GROUPS: { title: string; items: { id: SettingsPage; label: string; hint: s
       { id: 'tasks', label: 'Tasks', hint: 'Things Muxi is tracking for you', icon: ListChecks },
       { id: 'jobs', label: 'Jobs', hint: 'Things Muxi runs on its own', icon: Clock },
       { id: 'files', label: 'Files', hint: 'Pictures and documents you shared', icon: FileText },
+      { id: 'tools', label: 'Tools', hint: 'What Muxi may run for you', icon: Wrench },
     ],
   },
   {
@@ -379,7 +381,7 @@ function AboutPage() {
         <li><strong>Mood</strong><span>Steady, calm, focused, warm, serious, bright, love, curious, shy, stubborn, jealous, shame or rude</span></li>
         <li><strong>Themes</strong><span>Midnight, Aurora, Dawn, Light, Neumorph, Glass and more</span></li>
         <li><strong>Models</strong><span>Pick Auto or a working model from the chat bar</span></li>
-        <li><strong>Tools</strong><span>Search, YouTube, pages, tasks, jobs, memory, threat lookup, Google, style changes</span></li>
+        <li><strong>Tools</strong><span>A live catalog you can turn on or off. No shell, ADB or browser automation</span></li>
         <li><strong>Privacy</strong><span>Your data stays in your account and can be exported or deleted</span></li>
       </ul>
       <p className="note">Muxi is by Omux VI.</p>
@@ -600,12 +602,67 @@ function FilesPage({ notify }: Common) {
   </>;
 }
 
+/* ---------- Tools ---------- */
+
+function ToolsPage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPrefs: (p: Prefs) => void }) {
+  const [catalog, setCatalog] = useState<ToolCatalog | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    void listTools().then(setCatalog).catch(() => notify('Tools could not be loaded.')).finally(() => setLoaded(true));
+  }, [notify]);
+  const off = new Set(prefs.disabledTools ?? []);
+  const toggle = (name: string) => {
+    if (name === 'list_tools') return;
+    const next = new Set(off);
+    if (next.has(name)) next.delete(name); else next.add(name);
+    setPrefs({ disabledTools: [...next] });
+  };
+  const groups = new Map<string, ToolCatalog['available']>();
+  for (const tool of catalog?.available ?? []) {
+    const list = groups.get(tool.label) ?? [];
+    list.push(tool);
+    groups.set(tool.label, list);
+  }
+  return (
+    <div className="fields">
+      <p className="note">Muxi only runs tools that are on and healthy. Turn one off and it will not be offered until you turn it back on. Muxi cannot run a shell, ADB, or a browser on this device.</p>
+      {!loaded && <SkelList rows={6} label="Loading tools" />}
+      {loaded && [...groups.entries()].map(([label, tools]) => (
+        <section key={label} className="settings-group">
+          <h3>{label}</h3>
+          <ul className="list">{tools.map((tool) => (
+            <li key={tool.name}>
+              <div className="settings-text">
+                <strong>{tool.name}</strong>
+                <small>{tool.summary}{tool.status === 'needs_setup' ? ' · needs setup' : tool.status === 'off' || off.has(tool.name) ? ' · off' : ''}</small>
+              </div>
+              {tool.name !== 'list_tools' && (
+                <label className="switch">
+                  <input type="checkbox" role="switch" checked={!off.has(tool.name)} onChange={() => toggle(tool.name)} />
+                </label>
+              )}
+            </li>
+          ))}</ul>
+        </section>
+      ))}
+      {loaded && (catalog?.unavailable.length ?? 0) > 0 && (
+        <section className="settings-group">
+          <h3>Not on this runtime</h3>
+          <ul className="list">{catalog!.unavailable.map((item) => (
+            <li key={item.id}><div className="settings-text"><strong>{item.title}</strong><small>{item.reason}</small></div></li>
+          ))}</ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
 /* ---------- Shell ---------- */
 
 const TITLES: Record<SettingsPage, string> = {
   hub: 'Settings', profile: 'Profile', voice: 'Voice', personality: 'Personality', appearance: 'Appearance',
   integrations: 'Integrations', about: 'About', privacy: 'Privacy', support: 'Support & Services',
-  memory: 'Memory', tasks: 'Tasks', jobs: 'Jobs', files: 'Files',
+  memory: 'Memory', tasks: 'Tasks', jobs: 'Jobs', files: 'Files', tools: 'Tools',
 };
 
 export default function Settings(props: Props) {
@@ -625,6 +682,7 @@ export default function Settings(props: Props) {
       case 'tasks': return <TasksPage notify={notify} />;
       case 'jobs': return <JobsPage notify={notify} />;
       case 'files': return <FilesPage notify={notify} />;
+      case 'tools': return <ToolsPage notify={notify} prefs={prefs} setPrefs={setPrefs} />;
     }
   })();
   return (

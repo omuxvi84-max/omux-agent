@@ -197,6 +197,17 @@ describe('chat', () => {
     expect(out.at(-1)!.message.content).toBe('Milk is done.');
   });
 
+  it('lists the live tool catalog when asked', async () => {
+    replies.groq = (body) => body.messages.at(-1).role === 'tool' ? say('I can search and remember.') : sse(
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'lt1', function: { name: 'list_tools', arguments: '{}' } }] } }] },
+      '[DONE]');
+    const out = await events(await call('chat', { content: 'what tools can you run?' }));
+    expect(out.find((e) => e.type === 'tool')).toMatchObject({ name: 'list_tools', status: 'done' });
+    const listed = JSON.parse(llm[1].messages.find((m: Row) => m.role === 'tool').content);
+    expect(listed.available.some((t: Row) => t.name === 'web_search')).toBe(true);
+    expect(listed.unavailable.some((t: Row) => t.id === 'os_shell')).toBe(true);
+  });
+
   it('changes theme and mood immediately', async () => {
     replies.groq = (body) => body.messages.at(-1).role === 'tool' ? say('Switched to light and calm.') : sse(
       { choices: [{ delta: { tool_calls: [{ index: 0, id: 'st1', function: { name: 'set_style', arguments: '{"theme":"light","mood":"calm"}' } }] } }] },

@@ -8,6 +8,10 @@ const index = readFileSync('supabase/functions/muxi/index.ts', 'utf8');
 if (!index.includes("import * as google from './google.ts';")) {
   throw new Error('expected google import in muxi/index.ts');
 }
+if (!index.includes("import * as registry from './registry.ts';")) {
+  throw new Error('expected registry import in muxi/index.ts');
+}
+writeFileSync('deploy/registry.ts', readFileSync('supabase/functions/muxi/registry.ts', 'utf8'));
 const bundled = index
   .replace(
     "import * as google from './google.ts';\n",

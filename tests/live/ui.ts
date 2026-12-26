@@ -158,7 +158,7 @@ await group('Tasks and settings', async () => {
   await closeSheet();
 });
 await group('Account hub', async () => {
-  const pages = ['Profile', 'Voice', 'Personality', 'Appearance', 'Memory', 'Tasks', 'Files', 'Integrations', 'Support & Services', 'About', 'Privacy'];
+  const pages = ['Profile', 'Voice', 'Personality', 'Appearance', 'Memory', 'Tasks', 'Jobs', 'Files', 'Tools', 'Integrations', 'Support & Services', 'About', 'Privacy'];
   const seen: string[] = [];
   await openAccount();
   for (const name of pages) {
