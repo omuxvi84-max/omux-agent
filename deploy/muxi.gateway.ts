@@ -276,7 +276,7 @@ const MOOD: Record<string, string> = {
   serious: 'Mood: formal, careful, no jokes unless asked.',
   bright: 'Mood: upbeat energy without being silly.',
 };
-const THEME_IDS = ['midnight', 'aurora', 'dawn', 'light', 'neu', 'glass'];
+const THEME_IDS = ['midnight', 'aurora', 'dawn', 'light', 'neu', 'glass', 'obsidian', 'ocean', 'forest', 'sunset', 'ember', 'arctic', 'grape', 'sand', 'carbon', 'sakura', 'matrix', 'copper'];
 const ACCENT_IDS = ['indigo', 'violet', 'teal', 'rose'];
 const LIVE_VOICE_IDS = ['Aoede', 'Kore', 'Puck', 'Charon'];
 

@@ -34,7 +34,7 @@ export default function Onboarding({ name, onDone }: { name: string; onDone: () 
 
   const last = step === STEPS.length - 1;
   return (
-    <div className="onboard">
+    <div className="onboard gate">
       <div className="onboard-top">
         <Logo size={34} />
         <span>Muxi</span>

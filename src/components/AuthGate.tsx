@@ -107,7 +107,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
   const signup = mode === 'signup';
   return (
-    <div className="auth">
+    <div className="auth gate">
       <form onSubmit={submit} noValidate>
         <div className="auth-hero"><Mascot size={108} state="idle" /></div>
         <div className="auth-brand"><Logo size={28} /><span>Muxi</span></div>
