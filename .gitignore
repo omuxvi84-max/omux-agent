@@ -7,3 +7,5 @@ dist
 *.keystore
 *.apk
 supabase/.temp
+.omux-credentials.json
+.omux-worker/

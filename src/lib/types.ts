@@ -20,7 +20,10 @@ export type Job = {
   hour: number; minute: number; enabled: boolean;
   next_run_at: string; last_run_at: string | null; last_status: string | null;
 };
-export type Approval = { id: string; summary: string | null; tool_id: string; status: string };
+export type Approval = {
+  id: string; summary: string | null; tool_id: string; status: string; result?: string | null; created_at?: string;
+  decided_at?: string | null; expires_at?: string | null; worker_lease_until?: string | null; worker_claimed_by?: string | null;
+};
 export type StoredFile = { id: string; object_path: string; original_filename: string; content_type: string; file_size: number; created_at: string };
 export type Notification = {
   id: string; type: string; title: string; body: string; data: Record<string, unknown>;

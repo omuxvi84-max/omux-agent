@@ -381,7 +381,7 @@ function AboutPage() {
         <li><strong>Mood</strong><span>Steady, calm, focused, warm, serious, bright, love, curious, shy, stubborn, jealous, shame or rude</span></li>
         <li><strong>Themes</strong><span>Midnight, Aurora, Dawn, Light, Neumorph, Glass and more</span></li>
         <li><strong>Models</strong><span>Pick Auto or a working model from the chat bar</span></li>
-        <li><strong>Tools</strong><span>A live catalog you can turn on or off. No shell, ADB or browser automation</span></li>
+        <li><strong>Tools</strong><span>A live catalog you can turn on or off. Shell, ADB and browser automation require a separate configured worker</span></li>
         <li><strong>Privacy</strong><span>Your data stays in your account and can be exported or deleted</span></li>
       </ul>
       <p className="note">Muxi is by Omux VI.</p>
@@ -625,7 +625,7 @@ function ToolsPage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPref
   }
   return (
     <div className="fields">
-      <p className="note">Muxi only runs tools that are on and healthy. Turn one off and it will not be offered until you turn it back on. Muxi cannot run a shell, ADB, or a browser on this device.</p>
+      <p className="note">Muxi only runs tools that are on and healthy. Turn one off and it will not be offered until you turn it back on. Shell, ADB and browser tools run only on a separately configured worker, never on this device.</p>
       {!loaded && <SkelList rows={6} label="Loading tools" />}
       {loaded && [...groups.entries()].map(([label, tools]) => (
         <section key={label} className="settings-group">
@@ -647,7 +647,7 @@ function ToolsPage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPref
       ))}
       {loaded && (catalog?.unavailable.length ?? 0) > 0 && (
         <section className="settings-group">
-          <h3>Not on this runtime</h3>
+          <h3>Unavailable or turned off</h3>
           <ul className="list">{catalog!.unavailable.map((item) => (
             <li key={item.id}><div className="settings-text"><strong>{item.title}</strong><small>{item.reason}</small></div></li>
           ))}</ul>

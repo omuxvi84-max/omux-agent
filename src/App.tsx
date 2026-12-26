@@ -55,7 +55,15 @@ export default function App() {
 
   const chat = useChat(notify);
   const conversations = useTable<Conversation>('conversations', () => supabase.from('conversations').select('id,title,pinned,agent_id,last_message_at').order('pinned', { ascending: false }).order('last_message_at', { ascending: false }).limit(200));
-  const approvals = useTable<Approval>('approvals', () => supabase.from('approvals').select('id,summary,tool_id,status').eq('status', 'pending').eq('tool_id', 'save_memory').order('created_at'));
+  const approvals = useTable<Approval>('approvals', () => supabase.from('approvals').select('id,summary,tool_id,status,result,created_at,decided_at,expires_at,worker_lease_until,worker_claimed_by').in('status', ['pending', 'approved', 'completed', 'failed', 'rejected', 'cancelled']).order('created_at', { ascending: false }).limit(30));
+  // Realtime is best-effort on hosted Supabase; this fallback also covers
+  // workers completing while the app is in the background.
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === 'visible') void approvals.reload(); };
+    const id = window.setInterval(refresh, 10_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', refresh); };
+  }, [approvals.reload]);
   const stored = useTable<{ tools: Prefs }>('preferences', () => supabase.from('preferences').select('tools'));
   const notifications = useTable<{ id: string; read_at: string | null }>('notifications', () => supabase.from('notifications').select('id,read_at').order('created_at', { ascending: false }).limit(200));
 
@@ -172,7 +180,13 @@ export default function App() {
 
   const chats = Array.isArray(conversations.rows) ? conversations.rows : [];
   const noticeRows = Array.isArray(notifications.rows) ? notifications.rows : [];
-  const pending = Array.isArray(approvals.rows) ? approvals.rows : [];
+  const approvalRows = Array.isArray(approvals.rows) ? approvals.rows : [];
+  const pending = approvalRows.filter((item) => item.status === 'pending'
+    && (item.tool_id !== 'save_memory' || !item.created_at || Date.parse(item.created_at) > Date.now() - 15 * 60_000));
+  const workerApprovals = approvalRows.filter((item) => item.tool_id !== 'save_memory' && item.status !== 'pending');
+  const expired = (item: Approval) => Boolean(item.expires_at && (!Number.isFinite(Date.parse(item.expires_at)) || Date.parse(item.expires_at) <= Date.now()));
+  const requeueable = (item: Approval) => item.status === 'approved' && !expired(item)
+    && (!item.worker_claimed_by || !item.worker_lease_until || !Number.isFinite(Date.parse(item.worker_lease_until)) || Date.parse(item.worker_lease_until) <= Date.now());
   const current = chats.find((c) => c.id === chat.conversationId);
   const name = 'Muxi';
   const unread = prefs.notificationsEnabled === false ? 0 : noticeRows.filter((n) => !n.read_at).length;
@@ -242,6 +256,13 @@ export default function App() {
   const decide = async (a: Approval, approve: boolean) => {
     setDeciding(a.id);
     try { ok(await supabase.rpc('resolve_approval', { approval_id: a.id, approve })); } catch { notify('That could not be saved. Please try again.'); }
+    await approvals.reload();
+    setDeciding('');
+  };
+  const resume = async (a: Approval) => {
+    setDeciding(a.id);
+    try { ok(await supabase.rpc('resume_worker_approval', { approval_id: a.id })); }
+    catch { notify('This request is still leased or has expired. Please try again shortly.'); }
     await approvals.reload();
     setDeciding('');
   };
@@ -321,12 +342,28 @@ export default function App() {
               })}
             </div>
           )}
-          {!chat.busy && pending.length > 0 && (
+          {(pending.length > 0 || workerApprovals.some((item) => item.status !== 'pending')) && (
             <div className="thread">
               {pending.map((a) => (
                 <section className="approval" key={a.id} aria-label="Permission request">
-                  <h3>Remember this?</h3><p>{a.summary}</p>
-                  <div className="row"><button className="primary" disabled={deciding === a.id} onClick={() => void decide(a, true)}>Remember</button><button className="text" disabled={deciding === a.id} onClick={() => void decide(a, false)}>Don't save</button></div>
+                  <h3>{a.tool_id === 'save_memory' ? 'Remember this?' : expired(a) ? 'Approval expired' : 'Allow this operation?'}</h3><p>{a.summary}</p>
+                  {a.tool_id !== 'save_memory' && expired(a) && <p>This request was not approved in time. Ask Muxi to retry if you still need it.</p>}
+                  <div className="row">
+                    {!(a.tool_id !== 'save_memory' && expired(a)) && <button className="primary" disabled={deciding === a.id} onClick={() => void decide(a, true)}>{a.tool_id === 'save_memory' ? 'Remember' : 'Allow once'}</button>}
+                    <button className="text" disabled={deciding === a.id} onClick={() => void decide(a, false)}>{a.tool_id === 'save_memory' ? "Don't save" : 'Cancel'}</button>
+                  </div>
+                </section>
+              ))}
+              {workerApprovals.map((item) => (
+                <section className="approval" key={item.id} aria-label={`Worker operation ${item.status}`}>
+                  <h3>{item.status === 'approved' ? 'Approved for a worker' : `Worker operation ${item.status}`}</h3>
+                  <p>{item.summary}</p>
+                  <p>{item.status === 'approved'
+                    ? expired(item) ? 'This approval expired before a worker completed it. Ask Muxi to retry.'
+                      : requeueable(item) ? 'No active worker lease. Requeue this request for an available worker.'
+                        : 'Waiting for the execution worker to finish.'
+                    : item.result || `Worker operation ${item.status}.`}</p>
+                  {requeueable(item) && <div className="row"><button className="secondary" disabled={deciding === item.id} onClick={() => void resume(item)}>Requeue worker request</button></div>}
                 </section>
               ))}
             </div>

@@ -168,6 +168,23 @@ describe('chat', () => {
     expect(messages.map((m) => m.content)).toEqual(['hi', 'Recovered']);
   });
 
+  it('does not write provider credentials to warning or error logs', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      replies.groq = replies.gemini = () => json({ error: 'secret detail api_key=hunter2 Bearer abcdefghijklmnopqrstuvwxyz' }, 500);
+      const failed = await events(await call('chat', { content: 'hi' }));
+      const logged = [...warn.mock.calls, ...error.mock.calls].flat().join(' ');
+      expect(JSON.stringify(failed)).not.toContain('secret detail');
+      expect(logged).not.toContain('secret detail');
+      expect(logged).not.toContain('hunter2');
+      expect(logged).not.toContain('abcdefghijklmnopqrstuvwxyz');
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
+    }
+  });
+
   it('asks for approval instead of saving memory itself', async () => {
     replies.groq = (body) => body.messages.at(-1).role === 'tool' ? say('Please approve it') : sse(
       { choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'propose_memory', arguments: '{"content":"Likes ' } }] } }] },
