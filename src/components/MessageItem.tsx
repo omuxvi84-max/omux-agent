@@ -49,14 +49,27 @@ function youtubeVideos(text: string, extra: Video[] = []): Video[] {
   return [...found.values()];
 }
 
+function embedUrl(id: string): string {
+  const origin = typeof location !== 'undefined' ? location.origin : '';
+  const params = new URLSearchParams({ autoplay: '1', playsinline: '1', rel: '0', modestbranding: '1', fs: '1' });
+  if (/^https?:\/\//i.test(origin)) params.set('origin', origin);
+  return `https://www.youtube.com/embed/${encodeURIComponent(id)}?${params}`;
+}
+
 function VideoCard({ video }: { video: Video }) {
   const [play, setPlay] = useState(false);
   return (
     <article className="yt">
       {play
-        ? <iframe title={video.title} src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1`} allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowFullScreen />
+        ? <iframe
+            title={video.title}
+            src={embedUrl(video.id)}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
         : <button type="button" className="yt-thumb" onClick={() => setPlay(true)} aria-label={`Play ${video.title}`}>
-            <img src={video.thumb} alt="" />
+            <img src={video.thumb || `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`} alt="" />
             <span className="yt-play" aria-hidden="true" />
           </button>}
       <div className="yt-meta">

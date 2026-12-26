@@ -13,7 +13,7 @@ import { SkelChats, SkelForm, SkelMessages } from './components/Skeleton';
 const Settings = lazy(() => import('./components/Settings'));
 const Notifications = lazy(() => import('./components/Notifications'));
 const Voice = lazy(() => import('./components/Voice'));
-import { getProfile, ok, prefetchModels, savePrefs } from './lib/api';
+import { getProfile, ok, prefetchModels, savePrefs, tickJobs } from './lib/api';
 import { readAloud, spoken } from './lib/speech';
 import { supabase } from './lib/supabase';
 import type { Approval, Conversation, Message, Prefs } from './lib/types';
@@ -119,6 +119,14 @@ export default function App() {
     const locale = (profile?.locale || Intl.DateTimeFormat().resolvedOptions().locale || 'en').slice(0, 16);
     document.documentElement.lang = locale.split('-')[0] || 'en';
   }, [profile?.locale]);
+  useEffect(() => {
+    const tick = () => { void tickJobs(); };
+    tick();
+    const onVis = () => { if (document.visibilityState === 'visible') tick(); };
+    document.addEventListener('visibilitychange', onVis);
+    const id = window.setInterval(tick, 5 * 60_000);
+    return () => { document.removeEventListener('visibilitychange', onVis); window.clearInterval(id); };
+  }, []);
 
   const [drawer, setDrawer] = useState(false);
   const [settings, setSettings] = useState<SettingsPage | null>(null);

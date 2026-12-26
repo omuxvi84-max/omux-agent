@@ -5,6 +5,9 @@ const config: CapacitorConfig = {
   appName: 'Muxi',
   webDir: 'dist',
   backgroundColor: '#0a1020',
+  server: {
+    androidScheme: 'https',
+  },
   plugins: { SystemBars: { style: 'DARK', insetsHandling: 'native' } },
 };
 export default config;

@@ -44,7 +44,7 @@ beforeEach(() => {
     if (table === 'conversations') return method === 'POST' ? json([{ id: CONVO, ...body }]) : paged([{ id: CONVO, agent_id: null }]);
     if (table === 'approvals') { if (method === 'POST') approvals.push(body); return paged(approvals); }
     if (table === 'model_usage') { if (method === 'POST') usage.push(body); return paged(usage); }
-    if (table === 'audit_logs' || table === 'google_connections') return json([]);
+    if (table === 'audit_logs' || table === 'google_connections' || table === 'scheduled_jobs' || table === 'job_runs' || table === 'notifications') return json([]);
     if (table === 'stored_files') {
       if (method === 'POST') return json([{ id: FILE, ...body }]);
       return paged([{ object_path: `${USER}/a.pdf`, original_filename: 'a.pdf', content_type: 'application/pdf', file_size: 3 }]);

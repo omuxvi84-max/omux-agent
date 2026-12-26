@@ -163,6 +163,16 @@ export function prefetchModels() {
   void listModels().catch(() => {});
 }
 
+export async function tickJobs(): Promise<{ ran: number }> {
+  try {
+    const res = await gateway('jobs-tick', 'POST', {});
+    const body = await res.json().catch(() => null);
+    return { ran: Number(body?.ran) || 0 };
+  } catch {
+    return { ran: 0 };
+  }
+}
+
 export async function streamChat(request: ChatRequest, onEvent: (e: ChatEvent) => void, signal: AbortSignal) {
   const res = await gateway('chat', 'POST', { ...request, timezone: timezone() }, signal);
   if (!res.body) throw new Error('Muxi could not be reached. Check your connection and try again.');
