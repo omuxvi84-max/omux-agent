@@ -3,7 +3,6 @@ import { App as Native } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { ArrowDown, Bell, LogOut, MessageCirclePlus, MoreHorizontal, Pencil, Pin, PinOff, Search, Trash2, User } from 'lucide-react';
 import Composer from './components/Composer';
-import Ghost from './components/Ghost';
 import Logo from './components/Logo';
 import LoveFx from './components/LoveFx';
 import MessageItem from './components/MessageItem';
@@ -294,7 +293,6 @@ export default function App() {
           setAway(!pinned.current);
         }}>
           {chat.loading && !chat.messages.length ? <SkelMessages /> : empty ? <div className="hello" key={chat.viewKey}>
-            <Ghost size={168} state="idle" interactive onPress={() => { if (offline) notify('You are offline. Reconnect to talk to Muxi.'); else { hush(); setVoice(true); } }} />
             <p className="hello-kicker">{greet(profile?.display_name)}</p>
             <h2>How can I help you today?</h2>
             <p className="hello-sub">Chat, draw, search, read files or talk — Muxi stays with you.</p>

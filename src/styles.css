@@ -646,7 +646,6 @@ html { font-size: calc(16px * var(--font-scale, 1)); }
 @keyframes spark { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
 @keyframes wave { 0%, 100% { rotate: 0deg; } 50% { rotate: -18deg; } }
 
-.hello .mascot.ghost { animation: float 3.4s ease-in-out infinite, arrive .85s var(--out) both; }
 .love-fx {
   position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 2;
 }
