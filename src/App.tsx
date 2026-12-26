@@ -3,12 +3,14 @@ import { App as Native } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { ArrowDown, Bell, LogOut, MessageCirclePlus, MoreHorizontal, Pencil, Pin, PinOff, Search, Trash2, User } from 'lucide-react';
 import Composer from './components/Composer';
+import Ghost from './components/Ghost';
 import Logo from './components/Logo';
-import Mascot from './components/Mascot';
+import LoveFx from './components/LoveFx';
 import MessageItem from './components/MessageItem';
 import Onboarding from './components/Onboarding';
 import type { SettingsPage } from './components/Settings';
-import { SkelChats, SkelMessages } from './components/Skeleton';
+import Splash from './components/Splash';
+import { SkelChats, SkelForm, SkelMessages } from './components/Skeleton';
 
 const Settings = lazy(() => import('./components/Settings'));
 const Notifications = lazy(() => import('./components/Notifications'));
@@ -95,9 +97,10 @@ export default function App() {
     const root = document.documentElement;
     root.dataset.theme = look.theme ?? 'midnight';
     root.dataset.accent = look.accent ?? 'indigo';
+    root.dataset.mood = prefs.mood ?? 'steady';
     root.style.setProperty('--font-scale', String(look.fontScale ?? 1));
     root.dataset.reduceMotion = look.reduceMotion ? 'true' : 'false';
-  }, [prefs.appearance]);
+  }, [prefs.appearance, prefs.mood]);
 
   const [email, setEmail] = useState('');
   const [profile, setProfile] = useState<{ display_name: string | null; onboarded_at: string | null; locale: string | null } | null>(null);
@@ -236,7 +239,8 @@ export default function App() {
   const shown = chats.filter((c) => (c.title || '').toLowerCase().includes(filter.trim().toLowerCase()) || hits.has(c.id));
   const empty = !chat.messages.length && !chat.loading;
 
-  if (profileLoaded && !profile?.onboarded_at && prefs.onboardingDone !== true) {
+  if (!profileLoaded) return <Splash ready={false} />;
+  if (!profile?.onboarded_at && prefs.onboardingDone !== true) {
     return <Onboarding name={profile?.display_name ?? email.split('@')[0] ?? 'there'} onDone={() => { setProfile((p) => ({ display_name: p?.display_name ?? null, onboarded_at: new Date().toISOString(), locale: p?.locale ?? null })); setLocal((n) => ({ ...n, onboardingDone: true })); }} />;
   }
 
@@ -290,7 +294,7 @@ export default function App() {
           setAway(!pinned.current);
         }}>
           {chat.loading && !chat.messages.length ? <SkelMessages /> : empty ? <div className="hello" key={chat.viewKey}>
-            <Mascot size={168} state="idle" interactive onPress={() => { if (offline) notify('You are offline. Reconnect to talk to Muxi.'); else { hush(); setVoice(true); } }} />
+            <Ghost size={168} state="idle" interactive onPress={() => { if (offline) notify('You are offline. Reconnect to talk to Muxi.'); else { hush(); setVoice(true); } }} />
             <p className="hello-kicker">{greet(profile?.display_name)}</p>
             <h2>How can I help you today?</h2>
             <p className="hello-sub">Chat, draw, search, read files or talk — Muxi stays with you.</p>
@@ -331,7 +335,8 @@ export default function App() {
           onSend={(text, files) => { hush(); pinned.current = true; return chat.send(text, files, { think, search, agentId: null, model: prefs.model ?? null }); }} />
       </main>
 
-      <Suspense fallback={null}>
+      {(prefs.mood ?? 'steady') === 'love' && <LoveFx dense />}
+      <Suspense fallback={<div className="settings-page" aria-busy="true" aria-label="Loading"><header><h1>Account</h1></header><div className="settings-body"><SkelForm /></div></div>}>
         {settings && <Settings page={settings} onPage={setSettings} onClose={() => setSettings(null)} {...{ notify, prefs, setPrefs, email }}
           onChatsCleared={() => { chat.stop(); open(null); void conversations.reload(); }} />}
         {notifs && <Notifications onClose={() => setNotifs(false)} notify={notify} onSelect={(n) => {

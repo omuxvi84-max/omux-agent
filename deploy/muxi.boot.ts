@@ -2,10 +2,10 @@
 // minified gateway. The mangled export name changes every minify, so we only
 // require ` as handler` — pinning `Tt as handler` took chat down.
 const SRC = [
-  'https://cdn.jsdelivr.net/gh/omuxvi84-max/omux-agent@7d25ef5519a9d04d7e8ccceebf8541652b2d6ba3/deploy/muxi.min.js',
-  'https://raw.githubusercontent.com/omuxvi84-max/omux-agent/7d25ef5519a9d04d7e8ccceebf8541652b2d6ba3/deploy/muxi.min.js',
-  'https://cdn.jsdelivr.net/gh/omuxvi84-max/omux-agent@51603e760ebc0ce1e7364a54615abcd43f0b2f79/deploy/muxi.min.js',
-  'https://raw.githubusercontent.com/omuxvi84-max/omux-agent/51603e760ebc0ce1e7364a54615abcd43f0b2f79/deploy/muxi.min.js',
+  'https://cdn.jsdelivr.net/gh/omuxvi84-max/omux-agent@77a9b347f221a68f98de7682f4e41fa278c81721/deploy/muxi.min.js',
+  'https://raw.githubusercontent.com/omuxvi84-max/omux-agent/77a9b347f221a68f98de7682f4e41fa278c81721/deploy/muxi.min.js',
+  'https://cdn.jsdelivr.net/gh/omuxvi84-max/omux-agent@370e0d8c8e078af86835f8aff34b161057bf0793/deploy/muxi.min.js',
+  'https://raw.githubusercontent.com/omuxvi84-max/omux-agent/370e0d8c8e078af86835f8aff34b161057bf0793/deploy/muxi.min.js',
 ];
 
 function cors(req: Request): Record<string, string> {
