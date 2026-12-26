@@ -11,12 +11,12 @@
     "gateway": "tsx server/index.ts",
     "dev:full": "concurrently \"vite\" \"tsx server/index.ts\"",
     "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0 --port 4173",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:live": "tsx tests/live/backend.ts",
     "android:sync": "npm run build && cap sync android",
-    "test:ui": "tsx tests/live/ui.ts"
+    "test:ui": "tsx tests/live/ui.ts",
+    "preview": "vite preview"
   },
   "dependencies": {
     "@capacitor-community/keep-awake": "^9.0.0",
