@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import Logo from './Logo';
+import Mascot from './Mascot';
 
-/** First paint: brand mark, name and a quiet progress line while the session is restored. */
+/** First paint: companion, name and a quiet progress line while the session is restored. */
 export default function Splash({ ready }: { ready: boolean }) {
   const [gone, setGone] = useState(false);
   useEffect(() => {
@@ -12,9 +12,7 @@ export default function Splash({ ready }: { ready: boolean }) {
   if (gone) return null;
   return (
     <div className={`splash${ready ? ' leaving' : ''}`} role="status" aria-label="Starting Muxi">
-      <div className="splash-mark">
-        <Logo size={72} />
-      </div>
+      <Mascot size={128} state="idle" />
       <h1>Muxi</h1>
       <p>Your personal AI assistant</p>
       <div className="splash-bar"><i /></div>

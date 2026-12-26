@@ -122,7 +122,7 @@ await group('Files, search and memory', async () => {
   check('approved memory is saved', true);
   await closeSheet();
 });
-await group('Tasks, agents and settings', async () => {
+await group('Tasks and settings', async () => {
   await settingsPage('Tasks');
   await page.fill('[aria-label="Add a task"]', 'Buy sunscreen');
   await page.keyboard.press('Enter');
@@ -130,18 +130,42 @@ await group('Tasks, agents and settings', async () => {
   await page.waitForSelector('[role=checkbox][aria-checked=true]');
   check('tasks can be added and completed', true);
   await closeSheet();
-  await settingsPage('Agents');
-  await page.locator('dialog').getByRole('button', { name: /^Writer/ }).click();
-  await page.waitForSelector('[placeholder="Message Writer"]');
-  check('switching agent starts a chat with it', true);
-  await page.click('[aria-label=Settings]');
-  await page.getByLabel('Your name').fill('Davie');
-  await page.getByLabel('How Muxi talks').selectOption('focus');
+  await page.click('[aria-label="Choose model"]');
+  await page.waitForSelector('[aria-label="AI models"]');
+  await page.getByRole('option', { name: /Auto/ }).click();
+  check('models open from the chat bar', true);
+  await settingsPage('Profile');
+  await page.getByLabel('Display name').fill('Davie');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await page.waitForSelector('text=Profile saved.');
+  await page.click('[aria-label="Back to settings"]');
+  await page.locator('.settings-row').filter({ has: page.locator('strong', { hasText: 'Personality' }) }).click();
+  await page.getByRole('radio', { name: /Short and direct/ }).click();
   await page.waitForTimeout(1500);
+  await closeSheet();
   await page.reload();
-  await page.click('[aria-label=Settings]');
-  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('dialog input')?.value === 'Davie' && document.querySelector<HTMLSelectElement>('dialog select')?.value === 'focus', null, { timeout: 10_000 });
-  check('settings are kept', true);
+  await page.waitForSelector('.composer', { timeout: 20_000 });
+  await settingsPage('Profile');
+  const named = await page.getByLabel('Display name').inputValue();
+  await page.click('[aria-label="Back to settings"]');
+  await page.locator('.settings-row').filter({ has: page.locator('strong', { hasText: 'Personality' }) }).click();
+  const focused = await page.getByRole('radio', { name: /Short and direct/ }).getAttribute('aria-checked');
+  check('settings are kept', named === 'Davie' && focused === 'true', `${named} / ${focused}`);
+  await closeSheet();
+});
+await group('Settings hub', async () => {
+  const pages = ['Profile', 'Voice', 'Personality', 'Appearance', 'Memory', 'Tasks', 'Files', 'Integrations', 'Support & Services', 'About', 'Privacy'];
+  const seen: string[] = [];
+  await page.locator('button[aria-label=Settings]').first().click();
+  await page.waitForSelector('.settings-hub');
+  for (const name of pages) {
+    await page.locator('.settings-row').filter({ has: page.locator('strong', { hasText: name }) }).click();
+    const title = await page.locator('.settings-page h1').innerText();
+    seen.push(title);
+    await page.click('[aria-label="Back to settings"]');
+    await page.waitForSelector('.settings-hub');
+  }
+  check('every settings page opens and returns to the hub', seen.length === pages.length && seen.every((t, i) => t.includes(pages[i].split(' ')[0])), seen.join(', '));
   await closeSheet();
 });
 await group('Live voice', async () => {
@@ -173,9 +197,11 @@ await group('Leaving', async () => {
 // Always attempted, so a failed run leaves nothing behind.
 await group('Account deletion', async () => {
   await page.reload();
-  await page.click('[aria-label=Settings]');
+  await page.waitForSelector('.composer', { timeout: 20_000 });
+  await settingsPage('Privacy');
   await page.click('text=Delete account');
-  await page.locator('.danger-zone input').fill('DELETE');
+  await page.getByLabel('Type DELETE to confirm').fill('DELETE');
+  await page.getByLabel('Password', { exact: true }).fill(password);
   await page.locator('.danger-zone').getByRole('button', { name: 'Delete account' }).click();
   await page.waitForSelector('text=Welcome back', { timeout: 30_000 });
   check('account can be deleted in the app', true);

@@ -1,4 +1,6 @@
+import { App as Native } from '@capacitor/app';
 import { KeepAwake } from '@capacitor-community/keep-awake';
+import { Capacitor } from '@capacitor/core';
 import { AudioGate, FRAME_SAMPLES, Resampler, level } from './audioGate';
 import { requestLiveToken } from './api';
 
@@ -105,6 +107,8 @@ export class LiveSession {
   private moveBy = 0; // when set, Gemini is about to close this connection
   private ticker = 0;
   private state?: LiveState;
+  private wake?: WakeLockSentinel;
+  private resumeApp?: { remove: () => Promise<void> };
   muted = false;
 
   /** 0 to 1: how loud whoever is talking is right now. Drives the animation. */
@@ -131,10 +135,15 @@ export class LiveSession {
       const mic = new AudioWorkletNode(this.context, 'mic-capture', { numberOfOutputs: 0 });
       mic.port.onmessage = (e: MessageEvent<Float32Array>) => this.capture(e.data);
       this.context.createMediaStreamSource(this.stream).connect(mic);
-      document.addEventListener('visibilitychange', this.onHidden);
+      document.addEventListener('visibilitychange', this.onVisible);
       this.ticker = window.setInterval(() => this.tick(), 100);
-      // A screen that turns itself off would end the conversation.
+      // Keep the conversation alive in the background and when another app is in front.
       void KeepAwake.keepAwake().catch(() => {});
+      void this.lockScreen();
+      if (Capacitor.isNativePlatform()) {
+        const listener = Native.addListener('appStateChange', ({ isActive }) => { if (isActive) void this.resumeAudio(); });
+        this.resumeApp = { remove: async () => { const l = await listener; await l.remove(); } };
+      }
       await this.connect();
     } catch (e) {
       this.end(friendly(e));
@@ -164,8 +173,20 @@ export class LiveSession {
     old?.close(1000);
   }
 
-  // The microphone must not keep running behind the user's back.
-  private onHidden = () => { if (document.hidden) this.end('Voice paused because the app went to the background.'); };
+  private onVisible = () => {
+    if (document.hidden) return;
+    void this.resumeAudio();
+    void this.lockScreen();
+  };
+
+  private async lockScreen() {
+    try { this.wake = await navigator.wakeLock?.request('screen'); } catch { /* unsupported or denied */ }
+  }
+
+  private async resumeAudio() {
+    if (this.ended) return;
+    if (this.context?.state === 'suspended') await this.context.resume().catch(() => {});
+  }
 
   private async connect() {
     const { token, model } = await requestLiveToken({ ...this.options, handle: this.handle || undefined });
@@ -285,7 +306,11 @@ export class LiveSession {
     clearInterval(this.ticker);
     clearTimeout(this.confirm);
     void KeepAwake.allowSleep().catch(() => {});
-    document.removeEventListener('visibilitychange', this.onHidden);
+    document.removeEventListener('visibilitychange', this.onVisible);
+    void this.wake?.release().catch(() => {});
+    this.wake = undefined;
+    void this.resumeApp?.remove();
+    this.resumeApp = undefined;
     this.player?.clear();
     this.stream?.getTracks().forEach((t) => t.stop());
     if (this.socket && this.socket.readyState < WebSocket.CLOSING) this.socket.close(1000);

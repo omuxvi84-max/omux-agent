@@ -6,6 +6,8 @@ import { ArrowLeft, Check, Eye, EyeOff, Mail, Lock, User } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { friendlyAuthError, passwordStrength, validEmail, validUsername } from '../lib/validation';
 import Logo from './Logo';
+import Mascot from './Mascot';
+import Splash from './Splash';
 
 type Mode = 'signin' | 'signup' | 'forgot' | 'reset';
 const TITLE: Record<Mode, string> = {
@@ -49,15 +51,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
   const strength = useMemo(() => passwordStrength(password), [password]);
 
-  if (session === undefined) {
-    return (
-      <div className="splash" role="status" aria-label="Starting Muxi">
-        <div className="splash-mark"><Logo size={72} /></div>
-        <h1>Muxi</h1>
-        <p>Your personal AI assistant</p>
-      </div>
-    );
-  }
+  if (session === undefined) return <Splash ready={false} />;
   if (session && mode !== 'reset') return <div key={session.user?.id ?? 'in'} className="contents">{children}</div>;
 
   const go = (next: Mode) => { setMode(next); setNote(null); setPassword(''); setConfirm(''); setShow(false); };
@@ -115,7 +109,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   return (
     <div className="auth">
       <form onSubmit={submit} noValidate>
-        <div className="auth-brand"><Logo size={46} /><span>Muxi</span></div>
+        <div className="auth-hero"><Mascot size={108} state="idle" /></div>
+        <div className="auth-brand"><Logo size={28} /><span>Muxi</span></div>
         <h1>{TITLE[mode]}</h1>
         <p className="auth-sub">
           {mode === 'signin' && 'Sign in to continue your conversations.'}
