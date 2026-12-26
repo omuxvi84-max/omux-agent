@@ -3,7 +3,6 @@ import { ArrowRight, Check } from 'lucide-react';
 import { completeOnboarding } from '../lib/api';
 import { PERSONALITIES } from '../lib/style';
 import Logo from './Logo';
-import LoveFx from './LoveFx';
 import Mascot from './Mascot';
 
 const STEPS = [
@@ -36,7 +35,6 @@ export default function Onboarding({ name, onDone }: { name: string; onDone: () 
   const last = step === STEPS.length - 1;
   return (
     <div className="onboard gate">
-      <LoveFx />
       <div className="onboard-top">
         <Logo size={34} />
         <span>Muxi</span>

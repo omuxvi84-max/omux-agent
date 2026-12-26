@@ -38,10 +38,9 @@ void main() {
   float diff = pow(max(0., dot(n, light)), .85);
   float spec = pow(max(0., dot(reflect(-light, n), vec3(0, 0, 1))), 22.) * (.45 + .4 * energy);
   c = c * (.28 + .55 * z + .7 * diff) + spec * mix(cyan, mag, muxi);
-  float body = 1. - smoothstep(.978, 1.02, d);
-  float glow = exp(-max(0., d - 1.) * (5.8 - 2.4 * energy)) * (.18 + .55 * energy + .22 * listen);
-  float ring = listen * (smoothstep(.035, 0., abs(d - (1.1 + .07 * sin(time * 2.8)))) + .45 * smoothstep(.05, 0., abs(d - (1.22 + .05 * sin(time * 2.1 + 1.2)))));
-  float a = max(body, max(glow, ring * .85));
+  float body = 1. - smoothstep(.96, 1.0, d);
+  float ring = listen * smoothstep(.03, 0., abs(d - (1.06 + .04 * sin(time * 2.8))));
+  float a = max(body, ring * .7);
   gl_FragColor = vec4(c * a, a) * (.42 + .58 * awake);
 }`;
 

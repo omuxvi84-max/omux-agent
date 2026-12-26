@@ -4,7 +4,6 @@ import { Capacitor } from '@capacitor/core';
 import { ArrowDown, Bell, LogOut, MessageCirclePlus, MoreHorizontal, Pencil, Pin, PinOff, Search, Trash2, User } from 'lucide-react';
 import Composer from './components/Composer';
 import Logo from './components/Logo';
-import LoveFx from './components/LoveFx';
 import MessageItem from './components/MessageItem';
 import Onboarding from './components/Onboarding';
 import type { SettingsPage } from './components/Settings';
@@ -333,7 +332,6 @@ export default function App() {
           onSend={(text, files) => { hush(); pinned.current = true; return chat.send(text, files, { think, search, agentId: null, model: prefs.model ?? null }); }} />
       </main>
 
-      {(prefs.mood ?? 'steady') === 'love' && <LoveFx dense />}
       <Suspense fallback={<div className="settings-page" aria-busy="true" aria-label="Loading"><header><h1>Account</h1></header><div className="settings-body"><SkelForm /></div></div>}>
         {settings && <Settings page={settings} onPage={setSettings} onClose={() => setSettings(null)} {...{ notify, prefs, setPrefs, email }}
           onChatsCleared={() => { chat.stop(); open(null); void conversations.reload(); }} />}

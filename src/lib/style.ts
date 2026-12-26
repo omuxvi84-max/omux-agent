@@ -16,7 +16,7 @@ export const MOODS: [string, string, string][] = [
   ['warm', 'Warm', 'Genuine care, still precise'],
   ['serious', 'Serious', 'Formal and careful'],
   ['bright', 'Bright', 'Upbeat without being silly'],
-  ['love', 'Love', 'Glowing sparks and warm colour'],
+  ['love', 'Love', 'Affectionate and warm'],
 ];
 
 export const THEMES: [string, string, string][] = [
