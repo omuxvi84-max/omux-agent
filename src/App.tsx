@@ -8,6 +8,7 @@ import MessageItem from './components/MessageItem';
 import Notifications from './components/Notifications';
 import Onboarding from './components/Onboarding';
 import Settings, { type SettingsPage } from './components/Settings';
+import { SkelChats, SkelMessages } from './components/Skeleton';
 import Voice from './components/Voice';
 import { getProfile, ok, savePrefs } from './lib/api';
 import { readAloud, spoken } from './lib/speech';
@@ -205,7 +206,7 @@ export default function App() {
         <div className="brand"><Logo size={26} /> Muxi</div>
         <button className="secondary" onClick={() => open(null)}><MessageCirclePlus /> New chat</button>
         <label className="search"><Search /><input type="search" aria-label="Search chats" placeholder="Search chats" value={filter} onChange={(e) => setFilter(e.target.value)} /></label>
-        <ul className="chats">
+        {!conversations.loaded ? <SkelChats /> : <ul className="chats">
           {shown.map((c) => (
             <li key={c.id} className={c.id === chat.conversationId ? 'on' : ''}>
               {renaming?.id === c.id
@@ -221,8 +222,8 @@ export default function App() {
               </div>}
             </li>
           ))}
-          {conversations.loaded && !shown.length && <li className="empty">{filter ? 'No chats match.' : 'Your chats will appear here.'}</li>}
-        </ul>
+          {!shown.length && <li className="empty">{filter ? 'No chats match.' : 'Your chats will appear here.'}</li>}
+        </ul>}
       </aside>
       {drawer && <button className="scrim" aria-label="Close menu" onClick={() => { setDrawer(false); setMenu(null); }} />}
 
@@ -244,7 +245,7 @@ export default function App() {
           pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
           setAway(!pinned.current);
         }}>
-          {empty ? <div className="hello" key={chat.viewKey}>
+          {chat.loading && !chat.messages.length ? <SkelMessages /> : empty ? <div className="hello" key={chat.viewKey}>
             <Logo size={46} />
             <h2>How can I help you today?</h2>
             <div className="starters">
@@ -258,7 +259,6 @@ export default function App() {
           </div> : (
             <div className="thread">
               {chat.hasOlder && <button className="text" onClick={() => { pinned.current = false; chat.loadOlder(); }}>Show earlier messages</button>}
-              {chat.loading && <p className="working">Loading</p>}
               {chat.messages.map((m, i) => {
                 const last = i === chat.messages.length - 1;
                 return <MessageItem key={m.id} message={m} last={last && !chat.busy} status={last ? chat.status : ''} reading={reading?.id === m.id ? reading.phase : null} onRetry={() => void chat.retry({ think, search, model: prefs.model ?? null })} onSpeak={speak} />;
@@ -283,7 +283,7 @@ export default function App() {
           onSend={(text, files) => { hush(); pinned.current = true; return chat.send(text, files, { think, search, agentId: fallback?.id ?? null, model: prefs.model ?? null }); }} />
       </main>
 
-      {settings && <Settings page={settings} onPage={setSettings} onClose={() => setSettings(null)} {...{ notify, prefs, setPrefs, email }} agents={agentRows} active={fallback} reloadAgents={agents.reload}
+      {settings && <Settings page={settings} onPage={setSettings} onClose={() => setSettings(null)} {...{ notify, prefs, setPrefs, email }} agents={agentRows} agentsLoaded={agents.loaded} active={fallback} reloadAgents={agents.reload}
         onUse={(a) => { setPrefs({ activeAgentId: a.id }); setSettings(null); open(null); }}
         onChatsCleared={() => { chat.stop(); open(null); void conversations.reload(); }} />}
       {notifs && <Notifications onClose={() => setNotifs(false)} notify={notify} onSelect={(n) => {

@@ -62,8 +62,18 @@ beforeEach(() => {
     if (url.pathname.endsWith('/auth_tokens')) { tokens.push(body); return json({ name: 'auth_tokens/abc' }); }
     if (url.pathname.endsWith(':streamGenerateContent')) { native.push(body); return sse({ candidates: [{ content: { parts: [{ text: 'It is a PDF' }] } }] }); }
     if (url.pathname === '/v1beta/models') return json({ models: liveModels.map((m) => ({ name: `models/${m}`, supportedGenerationMethods: ['bidiGenerateContent'] })) });
-    if (url.pathname.endsWith('/models')) return json({ data: [] });
-    if (url.pathname.endsWith('/chat/completions')) { llm.push(body); return replies[url.host.includes('groq') ? 'groq' : 'gemini'](body, init.signal); }
+    if (url.pathname.endsWith('/models')) {
+      if (url.host.includes('groq')) return json({ data: [{ id: 'openai/gpt-oss-20b' }, { id: 'openai/gpt-oss-120b' }, { id: 'whisper-large-v3' }, { id: 'broken-model' }] });
+      if (url.host.includes('googleapis')) return json({ data: [{ id: 'gemini-flash-latest' }, { id: 'gemini-3.8-flash' }] });
+      return json({ data: [] });
+    }
+    if (url.pathname.endsWith('/chat/completions')) {
+      if (body.stream === false) {
+        if (String(body.model).includes('broken')) return json({ error: 'not found' }, 404);
+        return json({ choices: [{ message: { content: 'ok' } }] });
+      }
+      llm.push(body); return replies[url.host.includes('groq') ? 'groq' : 'gemini'](body, init.signal);
+    }
     throw new Error(`unexpected ${method} ${input}`);
   });
 });
@@ -232,7 +242,12 @@ it('lists working models grouped by provider', async () => {
   expect(body.providers.map((p: { id: string }) => p.id)).toEqual(['groq', 'gemini', 'opencode', 'openrouter', 'nvidia']);
   expect(body.providers.find((p: { id: string }) => p.id === 'groq').configured).toBe(true);
   expect(body.providers.find((p: { id: string }) => p.id === 'opencode').configured).toBe(false);
-  expect(body.providers.find((p: { id: string }) => p.id === 'groq').models.length).toBeGreaterThan(0);
+  const groq = body.providers.find((p: { id: string }) => p.id === 'groq');
+  const ids = groq.models.map((m: { id: string }) => m.id);
+  expect(ids).toContain('openai/gpt-oss-20b');
+  expect(ids).not.toContain('whisper-large-v3');
+  expect(ids).not.toContain('broken-model');
+  expect(groq.models.every((m: { verified: boolean }) => m.verified)).toBe(true);
 });
 
 

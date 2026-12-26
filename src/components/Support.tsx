@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { CheckCircle2, LifeBuoy, Send } from 'lucide-react';
+import { SkelList } from './Skeleton';
 import { createSupportTicket } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import type { SupportTicket } from '../lib/types';
@@ -65,6 +66,7 @@ export default function Support({ notify }: { notify: (t: string) => void }) {
       </form>
       <hr />
       <h3 className="section-title">Your requests</h3>
+      {!loaded && <SkelList rows={3} label="Loading requests" />}
       {loaded && !tickets.length && <p className="empty">You have not sent any requests yet.</p>}
       <ul className="list tickets">
         {tickets.map((t) => (

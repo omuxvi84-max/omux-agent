@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, BellOff, CheckCheck, Trash2, X } from 'lucide-react';
+import { SkelNotifs } from './Skeleton';
 import { clearNotifications, deleteNotification, listNotifications, markAllNotificationsRead, markNotificationRead } from '../lib/api';
 import { uid } from '../lib/id';
 import { supabase } from '../lib/supabase';
@@ -63,6 +64,7 @@ export default function Notifications({ onClose, notify, onSelect }: { onClose: 
             {rows.length > 0 && <button className="text danger" disabled={busy} onClick={() => void clearAll()}><Trash2 /> Clear</button>}
           </div>
         </div>
+        {!loaded && <SkelNotifs />}
         {loaded && !rows.length && (
           <div className="notif-empty"><BellOff /><p>No notifications yet.</p><small>Updates about your account and Muxi will appear here.</small></div>
         )}

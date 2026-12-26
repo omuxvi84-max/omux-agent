@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Capacitor } from '@capacitor/core';
 import {
   ArrowLeft, Brain, Check, Cloud, Cpu, FileText, Info, ListChecks, Palette, Pencil, Pin, PinOff,
-  Plus, Shield, Sparkles, Square, Trash2, User, Volume2, X, LifeBuoy, Bot, LogOut, Download, Camera,
+  Plus, Search, Shield, Sparkles, Square, Trash2, User, Volume2, X, LifeBuoy, Bot, LogOut, Download, Camera,
 } from 'lucide-react';
 import {
   clearMemories, deleteAccount, deleteAllChats, exportData, FILE_ACCEPT, googleDisconnect, googleStart, googleStatus, listModels, ok, openFile, removeAvatar,
@@ -15,6 +15,7 @@ import type { Agent, Appearance, Memory, ModelProvider, Prefs, Profile, StoredFi
 import { friendlyAuthError, passwordStrength, validUsername } from '../lib/validation';
 import { useTable } from '../lib/useTable';
 import Support from './Support';
+import { SkelAccount, SkelCards, SkelForm, SkelList } from './Skeleton';
 
 export type SettingsPage =
   | 'hub' | 'profile' | 'voice' | 'personality' | 'appearance' | 'integrations'
@@ -24,7 +25,7 @@ type Common = { notify: (t: string) => void };
 type Props = Common & {
   page: SettingsPage; onPage: (p: SettingsPage) => void; onClose: () => void;
   prefs: Prefs; setPrefs: (p: Prefs) => void; email: string;
-  agents: Agent[]; active: Agent | undefined; reloadAgents: () => Promise<void>; onUse: (a: Agent) => void;
+  agents: Agent[]; agentsLoaded: boolean; active: Agent | undefined; reloadAgents: () => Promise<void>; onUse: (a: Agent) => void;
   onChatsCleared: () => void;
 };
 
@@ -73,16 +74,17 @@ const GROUPS: { title: string; items: { id: SettingsPage; label: string; hint: s
 
 function Hub({ onPage, email, onClose }: Common & { onPage: (p: SettingsPage) => void; email: string; onClose: () => void }) {
   const [profile, setProfile] = useState<Profile | null>(null);
-  useEffect(() => { void getProfile().then(setProfile).catch(() => {}); }, []);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => { void getProfile().then(setProfile).catch(() => {}).finally(() => setLoaded(true)); }, []);
   return (
     <div className="settings-hub">
-      <div className="settings-account">
+      {!loaded ? <SkelAccount /> : <div className="settings-account">
         <div className="avatar">{profile?.avatar_url ? <img src={profile.avatar_url} alt="" /> : <User />}</div>
         <div>
           <strong>{profile?.display_name || email || 'Signed in'}</strong>
           <small>{profile?.username ? `@${profile.username}` : email || 'Muxi account'}</small>
         </div>
-      </div>
+      </div>}
       {GROUPS.map((group) => (
         <section key={group.title} className="settings-group">
           <h3>{group.title}</h3>
@@ -115,6 +117,7 @@ const TIMEZONES: string[] = (() => {
 
 function ProfilePage({ notify }: Common) {
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [bio, setBio] = useState('');
@@ -130,7 +133,7 @@ function ProfilePage({ notify }: Common) {
       setUsername(p?.username ?? '');
       setBio(p?.bio ?? '');
       setTimezone(p?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => setLoaded(true));
   }, []);
 
   const save = async (e: FormEvent) => {
@@ -156,6 +159,8 @@ function ProfilePage({ notify }: Common) {
     })) notify('Photo updated.');
     setUploading(false);
   };
+
+  if (!loaded) return <SkelForm label="Loading profile" />;
 
   return (
     <form className="fields" onSubmit={save}>
@@ -221,6 +226,7 @@ function VoicePage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPref
 function ModelsPage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPrefs: (p: Prefs) => void }) {
   const [providers, setProviders] = useState<ModelProvider[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [query, setQuery] = useState('');
   const selected = prefs.model;
   useEffect(() => {
     void listModels().then((data) => setProviders(Array.isArray(data?.providers) ? data.providers : [])).catch(() => notify('Models could not be loaded. Check your connection.'))
@@ -228,32 +234,43 @@ function ModelsPage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPre
   }, [notify]);
   const pick = (provider: string, id: string) => setPrefs({ model: { provider, id } });
   const auto = !selected?.provider || !selected?.id;
+  const q = query.trim().toLowerCase();
+  const shown = providers.map((p) => ({
+    ...p,
+    models: (Array.isArray(p.models) ? p.models : []).filter((m) => !q || m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q) || p.label.toLowerCase().includes(q)),
+  })).filter((p) => p.models.length || (!q && (p.configured || p.models.length)));
+  const total = shown.reduce((n, p) => n + p.models.length, 0);
   return (
     <div className="fields">
-      <p className="note">Muxi tries your pick first, then falls back if that model is busy. Auto uses the fastest available model.</p>
+      <p className="note">Muxi pings every provider and lists only models that answer. Auto uses the fastest working one, and falls back if your pick is busy.</p>
       <button type="button" role="radio" aria-checked={auto} className={auto ? 'choice on' : 'choice'} onClick={() => setPrefs({ model: null })}>
         <strong>Auto</strong><small>Route across every working provider</small>
         {auto && <Check className="choice-tick" />}
       </button>
-      {loaded && !providers.length && <p className="empty">No models are reachable right now.</p>}
-      {providers.map((p) => (
-        <section key={p.id} className="settings-group">
-          <h3>{p.label}{!p.configured ? ' · not configured' : p.reachable ? '' : ' · unreachable'}</h3>
-          <div className="choice-grid">
-            {(Array.isArray(p.models) ? p.models : []).map((m) => {
-              const on = selected?.provider === p.id && selected?.id === m.id;
-              return (
-                <button key={m.id} type="button" role="radio" aria-checked={on} disabled={!p.configured}
-                  className={on ? 'choice on' : 'choice'} onClick={() => pick(p.id, m.id)}>
-                  <strong>{m.label}</strong>
-                  <small>{[m.free ? 'Free' : null, m.think ? 'DeepThink' : null, m.verified ? 'Verified' : 'Listed'].filter(Boolean).join(' · ')}</small>
-                  {on && <Check className="choice-tick" />}
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      ))}
+      {!loaded ? <SkelCards n={6} label="Checking models" /> : (
+        <>
+          <div className="search"><Search /><input type="search" aria-label="Search models" placeholder="Search models" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
+          <p className="note">{total ? `${total} working model${total === 1 ? '' : 's'}` : 'No models are reachable right now.'}</p>
+          {shown.map((p) => (
+            <section key={p.id} className="settings-group">
+              <h3>{p.label}{!p.configured ? ' · not configured' : p.reachable ? ` · ${p.models.length}` : ' · unreachable'}</h3>
+              <div className="choice-grid">
+                {p.models.map((m) => {
+                  const on = selected?.provider === p.id && selected?.id === m.id;
+                  return (
+                    <button key={m.id} type="button" role="radio" aria-checked={on} disabled={!p.configured}
+                      className={on ? 'choice on' : 'choice'} onClick={() => pick(p.id, m.id)}>
+                      <strong>{m.label}</strong>
+                      <small>{[m.free ? 'Free' : null, m.think ? 'DeepThink' : null, m.verified ? 'Verified' : 'Listed'].filter(Boolean).join(' · ')}</small>
+                      {on && <Check className="choice-tick" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </>
+      )}
     </div>
   );
 }
@@ -340,9 +357,10 @@ function AppearancePage({ prefs, setPrefs }: Common & { prefs: Prefs; setPrefs: 
 
 function IntegrationsPage({ notify }: Common) {
   const [google, setGoogle] = useState<{ connected: boolean; email?: string }>({ connected: false });
+  const [loaded, setLoaded] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { void googleStatus().then((v) => setGoogle({ connected: v.connected, email: v.connection?.email })).catch(() => {}); }, []);
+  useEffect(() => { void googleStatus().then((v) => setGoogle({ connected: v.connected, email: v.connection?.email })).catch(() => {}).finally(() => setLoaded(true)); }, []);
   const connect = async () => {
     setConnecting(true);
     try {
@@ -360,6 +378,7 @@ function IntegrationsPage({ notify }: Common) {
     }
     setBusy(false);
   };
+  if (!loaded) return <SkelCards n={2} label="Loading integrations" />;
   return (
     <div className="fields">
       <div className="integration-card">
@@ -478,6 +497,7 @@ function MemoryPage({ notify, prefs }: Common & { prefs: Prefs }) {
   return <>
     {prefs.memoryEnabled === false && <p className="note">Memory is turned off in Personality, so Muxi will not use these.</p>}
     <AddLine label="Something Muxi should remember" onAdd={(content) => change(async () => ok(await supabase.from('memories').insert({ user_id: await userId(), content, memory_value: content }).select()))} />
+    {!loaded && <SkelList rows={4} label="Loading memories" />}
     {loaded && !rows.length && <p className="empty">Muxi has not saved anything about you.</p>}
     <ul className="list">{rows.map((m) => {
       const text = m.content || m.memory_value;
@@ -516,6 +536,7 @@ function TasksPage({ notify }: Common) {
     const done = rows.filter((t) => t.status === 'completed');
     return <>
       <AddLine label="Add a task" onAdd={(title) => change(async () => ok(await supabase.from('tasks').insert({ user_id: await userId(), title }).select()))} />
+      {!loaded && <SkelList rows={4} label="Loading tasks" />}
       {loaded && !rows.length && <p className="empty">Nothing to do yet. You can also ask Muxi to add a task.</p>}
       <ul className="list">{[...open, ...done].map((t) => {
         const complete = t.status === 'completed';
@@ -572,6 +593,7 @@ function FilesPage({ notify }: Common) {
     <button type="button" className="secondary" disabled={uploading > 0} onClick={() => picker.current?.click()}>
       <Plus /> {uploading > 0 ? 'Uploading…' : 'Add files'}
     </button>
+    {!loaded && <SkelList rows={4} label="Loading files" />}
     {loaded && !rows.length && !uploading && <p className="empty">Files you attach here or in a chat are kept for Muxi to read.</p>}
     <ul className="list">{rows.map((f) => (
       <li key={f.id}>
@@ -582,8 +604,9 @@ function FilesPage({ notify }: Common) {
   </>;
 }
 
-function AgentsPage({ notify, agents, active, reload, onUse }: Common & { agents: Agent[]; active: Agent | undefined; reload: () => Promise<void>; onUse: (a: Agent) => void }) {
+function AgentsPage({ notify, agents, active, reload, onUse, loaded }: Common & { agents: Agent[]; active: Agent | undefined; reload: () => Promise<void>; onUse: (a: Agent) => void; loaded: boolean }) {
   const [edit, setEdit] = useState<Partial<Agent> | null>(null);
+  if (!loaded && !edit) return <SkelList rows={3} label="Loading agents" />;
   if (edit) {
     const save = async (e: FormEvent) => {
       e.preventDefault();
@@ -624,7 +647,7 @@ const TITLES: Record<SettingsPage, string> = {
 };
 
 export default function Settings(props: Props) {
-  const { page, onPage, onClose, notify, prefs, setPrefs, email, agents, active, reloadAgents, onUse, onChatsCleared } = props;
+  const { page, onPage, onClose, notify, prefs, setPrefs, email, agents, agentsLoaded, active, reloadAgents, onUse, onChatsCleared } = props;
   const body: ReactNode = (() => {
     switch (page) {
       case 'hub': return <Hub notify={notify} onPage={onPage} email={email} onClose={onClose} />;
@@ -640,7 +663,7 @@ export default function Settings(props: Props) {
       case 'memory': return <MemoryPage notify={notify} prefs={prefs} />;
       case 'tasks': return <TasksPage notify={notify} />;
       case 'files': return <FilesPage notify={notify} />;
-      case 'agents': return <AgentsPage notify={notify} agents={agents} active={active} reload={reloadAgents} onUse={onUse} />;
+      case 'agents': return <AgentsPage notify={notify} agents={agents} active={active} reload={reloadAgents} onUse={onUse} loaded={agentsLoaded} />;
     }
   })();
   return (
