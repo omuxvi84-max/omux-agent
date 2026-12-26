@@ -10,19 +10,19 @@ export const PERSONALITIES: [string, string, string][] = [
 ];
 
 export const MOODS: [string, string, string][] = [
-  ['steady', 'Steady', 'Even, composed, no drama'],
-  ['calm', 'Calm', 'Unhurried and spacious'],
-  ['focused', 'Focused', 'Tight and task-first'],
-  ['warm', 'Warm', 'Genuine care, still precise'],
+  ['steady', 'Steady', 'Present and composed'],
+  ['calm', 'Calm', 'Unhurried when you need space'],
+  ['focused', 'Focused', 'The work is on'],
+  ['warm', 'Warm', 'Care without pity'],
   ['serious', 'Serious', 'Formal and careful'],
-  ['bright', 'Bright', 'Upbeat without being silly'],
-  ['love', 'Love', 'Affectionate and warm'],
-  ['curious', 'Curious', 'Asks the next sharp question'],
-  ['shy', 'Shy', 'Soft-spoken, still clear'],
+  ['bright', 'Bright', 'Lifts with you'],
+  ['love', 'Love', 'Fond and close, never syrupy'],
+  ['curious', 'Curious', 'Genuinely interested'],
+  ['shy', 'Shy', 'A little reserved, still here'],
   ['stubborn', 'Stubborn', 'Holds a view until the facts move'],
-  ['jealous', 'Jealous', 'Protective of your time and attention'],
-  ['shame', 'Shame', 'Careful, accountable, no theatrics'],
-  ['rude', 'Rude', 'Blunt and unsugared — never cruel'],
+  ['jealous', 'Jealous', 'Protective of your time'],
+  ['shame', 'Shame', 'Owns a miss, then fixes it'],
+  ['rude', 'Rude', 'Blunt — never cruel'],
 ];
 
 export const THEMES: [string, string, string][] = [

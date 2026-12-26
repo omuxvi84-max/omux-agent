@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { choose, handler, shouldThink, sseData, taskKind } from '../../supabase/functions/muxi/index';
+import { choose, handler, moodFromEvent, shouldThink, sseData, taskKind } from '../../supabase/functions/muxi/index';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const CONVO = '22222222-2222-4222-8222-222222222222';
@@ -135,7 +135,8 @@ describe('chat', () => {
     expect(messages.map((m) => [m.role, m.content, m.status])).toEqual([['user', 'hi', undefined], ['assistant', 'Hello', 'complete']]);
     expect(usage[0]).toMatchObject({ provider: 'groq', status: 'ok' });
     expect(llm[0].messages[0].content).toContain('Lives in Lilongwe');
-    expect(llm[0].messages[0].content).toContain('Mood: steady');
+    expect(llm[0].messages[0].content).toContain('Mood: even and composed');
+    expect(llm[0].messages[0].content).toContain('Meet them as an equal');
     expect(llm[0].messages[0].content).toContain('generate_image');
     expect(llm[0].messages[0].content).toContain('set_style');
     expect(llm[0].messages[0].content).toContain('Settings');
@@ -291,6 +292,36 @@ describe('thinking', () => {
     expect(taskKind('fix this typescript bug', false)).toBe('code');
     expect(taskKind('write a short poem', false)).toBe('write');
     expect(taskKind('hi', true)).toBe('think');
+  });
+});
+
+describe('mood from events', () => {
+  it('lingers unless the turn is a real event, and leaves explicit asks alone', () => {
+    expect(moodFromEvent('hi', 'steady')).toBeNull();
+    expect(moodFromEvent('thanks', 'warm')).toBeNull();
+    expect(moodFromEvent('switch to calm mood', 'bright')).toBeNull();
+    expect(moodFromEvent('love mode', 'steady')).toBeNull();
+  });
+
+  it('moves the way a person would from what just happened', () => {
+    expect(moodFromEvent('I missed you', 'steady')).toBe('love');
+    expect(moodFromEvent('ndikukonda', 'steady')).toBe('love');
+    expect(moodFromEvent('you messed up', 'steady')).toBe('shame');
+    expect(moodFromEvent("I'll ask ChatGPT instead", 'steady')).toBe('jealous');
+    expect(moodFromEvent("I'm so sad and lonely", 'steady')).toBe('warm');
+    expect(moodFromEvent("I'm overwhelmed and I can't do this", 'steady')).toBe('calm');
+    expect(moodFromEvent("haha we did it", 'steady')).toBe('bright');
+    expect(moodFromEvent('debug this TypeError', 'steady')).toBe('focused');
+    expect(moodFromEvent("no, you're wrong", 'steady')).toBe('stubborn');
+    expect(moodFromEvent('you are useless', 'steady')).toBe('rude');
+    expect(moodFromEvent('I love you', 'love')).toBeNull();
+  });
+
+  it('applies the new mood to the next reply without waiting to be asked', async () => {
+    const out = await events(await call('chat', { content: 'I missed you' }));
+    expect(out.at(-1)!.type).toBe('done');
+    expect(llm[0].messages[0].content).toContain('Mood: fond and close');
+    expect(llm[0].messages[0].content).toContain('Your mood just moved to love');
   });
 });
 
