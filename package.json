@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "gateway": "tsx server/index.ts",
+    "worker": "tsx workers/server.ts",
     "dev:full": "concurrently \"vite\" \"tsx server/index.ts\"",
     "build": "vite build",
     "typecheck": "tsc --noEmit",

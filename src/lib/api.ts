@@ -167,13 +167,18 @@ export type ToolCatalog = {
   version: string;
   available: { name: string; category: string; label: string; version: string; risk: string; summary: string; status: string }[];
   unavailable: { id: string; category: string; title: string; reason: string }[];
+  workers?: Array<Record<string, unknown>>;
+  mcp?: Array<Record<string, unknown>>;
 };
 
 export async function listTools(): Promise<ToolCatalog> {
   const body = await (await gateway('tools', 'GET')).json();
   const available = Array.isArray(body?.available) ? body.available : [];
   const unavailable = Array.isArray(body?.unavailable) ? body.unavailable : [];
-  return { version: typeof body?.version === 'string' ? body.version : '1', available, unavailable };
+  return {
+    version: typeof body?.version === 'string' ? body.version : '1', available, unavailable,
+    workers: Array.isArray(body?.workers) ? body.workers : [], mcp: Array.isArray(body?.mcp) ? body.mcp : [],
+  };
 }
 
 export async function tickJobs(): Promise<{ ran: number }> {

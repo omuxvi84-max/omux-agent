@@ -39,4 +39,4 @@ The app uses the hosted backend by default. To work on the gateway, copy `.env.e
 
 Public web: [https://omuxvi84-max.github.io/omux-agent/](https://omuxvi84-max.github.io/omux-agent/). Redeploy the site and a release APK from **Actions → Release**.
 
-Release APK and signing: [docs/ANDROID.md](docs/ANDROID.md). Security: [docs/SECURITY.md](docs/SECURITY.md).
+Release APK and signing: [docs/ANDROID.md](docs/ANDROID.md). Security: [docs/SECURITY.md](docs/SECURITY.md). Optional isolated workers: [docs/DISTRIBUTED_EXECUTION.md](docs/DISTRIBUTED_EXECUTION.md).
