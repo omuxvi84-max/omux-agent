@@ -49,7 +49,15 @@ function allowedOrigins(): Set<string> {
 const appOrigin = () => env('APP_ORIGIN').split(',')[0].trim().replace(/\/$/, '');
 function packedOrigin(req: Request): string {
   const origin = (req.headers.get('origin') ?? '').trim().replace(/\/$/, '');
-  return allowedOrigins().has(origin) ? origin : '';
+  if (!origin) return '';
+  if (allowedOrigins().has(origin)) return origin;
+  try {
+    const u = new URL(origin);
+    const host = u.hostname;
+    if (host === 'localhost' || host === '127.0.0.1' || host === '10.0.2.2' || host.endsWith('.localhost')) return origin;
+    if (u.protocol === 'capacitor:' || u.protocol === 'ionic:') return origin;
+  } catch { /* ignore */ }
+  return '';
 }
 const scopes = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/gmail.send', 'https://www.googleapis.com/auth/drive.readonly', 'https://www.googleapis.com/auth/spreadsheets.readonly'];
 
@@ -177,9 +185,17 @@ function allowedOrigins(): Set<string> {
   const configured = env('APP_ORIGIN').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean);
   return new Set([...configured, ...KNOWN_ORIGINS]);
 }
+function nativeOrigin(origin: string): boolean {
+  try {
+    const u = new URL(origin);
+    const host = u.hostname;
+    if (host === 'localhost' || host === '127.0.0.1' || host === '10.0.2.2' || host.endsWith('.localhost')) return true;
+    return u.protocol === 'capacitor:' || u.protocol === 'ionic:';
+  } catch { return false; }
+}
 function originAllowed(req: Request): boolean {
   const origin = originOf(req);
-  return !origin || allowedOrigins().has(origin);
+  return !origin || allowedOrigins().has(origin) || nativeOrigin(origin);
 }
 function corsHeaders(req: Request): Record<string, string> {
   const headers: Record<string, string> = {
@@ -194,7 +210,7 @@ function corsHeaders(req: Request): Record<string, string> {
     'Permissions-Policy': 'camera=(), geolocation=(), payment=(), usb=()',
   };
   const origin = originOf(req);
-  if (origin && allowedOrigins().has(origin)) headers['Access-Control-Allow-Origin'] = origin;
+  if (origin && originAllowed(req)) headers['Access-Control-Allow-Origin'] = origin;
   return headers;
 }
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';

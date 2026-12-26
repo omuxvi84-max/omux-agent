@@ -32,7 +32,15 @@ function allowedOrigins(): Set<string> {
 const appOrigin = () => env('APP_ORIGIN').split(',')[0].trim().replace(/\/$/, '');
 function packedOrigin(req: Request): string {
   const origin = (req.headers.get('origin') ?? '').trim().replace(/\/$/, '');
-  return allowedOrigins().has(origin) ? origin : '';
+  if (!origin) return '';
+  if (allowedOrigins().has(origin)) return origin;
+  try {
+    const u = new URL(origin);
+    const host = u.hostname;
+    if (host === 'localhost' || host === '127.0.0.1' || host === '10.0.2.2' || host.endsWith('.localhost')) return origin;
+    if (u.protocol === 'capacitor:' || u.protocol === 'ionic:') return origin;
+  } catch { /* ignore */ }
+  return '';
 }
 const scopes = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/gmail.send', 'https://www.googleapis.com/auth/drive.readonly', 'https://www.googleapis.com/auth/spreadsheets.readonly'];
 
