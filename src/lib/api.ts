@@ -87,18 +87,27 @@ export async function accessToken(): Promise<string> {
 async function gateway(path: string, method: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   const { token } = await session();
   const timed = signal ?? (path === 'chat' ? undefined : AbortSignal.timeout(path === 'live' ? 20_000 : 15_000));
+  const send = () => fetch(`${GATEWAY_URL}/${path}`, {
+    method, signal: timed, body: body === undefined ? undefined : JSON.stringify(body),
+    headers: {
+      Authorization: `Bearer ${token}`, apikey: SUPABASE_ANON_KEY,
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+  });
   let res: Response;
   try {
-    res = await fetch(`${GATEWAY_URL}/${path}`, {
-      method, signal: timed, body: body === undefined ? undefined : JSON.stringify(body),
-      headers: {
-        Authorization: `Bearer ${token}`, apikey: SUPABASE_ANON_KEY,
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-      },
-    });
+    res = await send();
+    if (res.status === 503) {
+      await new Promise((r) => setTimeout(r, 400));
+      res = await send();
+    }
   } catch (e) {
     if (timed?.aborted && signal?.aborted) throw e;
-    throw new Error('Muxi could not be reached. Check your connection and try again.');
+    try { res = await send(); }
+    catch (again) {
+      if (timed?.aborted && signal?.aborted) throw again;
+      throw new Error('Muxi could not be reached. Check your connection and try again.');
+    }
   }
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Something went wrong. Please try again.');
   return res;
