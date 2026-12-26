@@ -126,7 +126,7 @@ export class LiveSession {
       if (this.ended) return this.release();
       this.player = new Player(this.context);
       this.resampler = new Resampler(this.context.sampleRate);
-      await this.context.audioWorklet.addModule('/mic-worklet.js');
+      await this.context.audioWorklet.addModule(`${import.meta.env.BASE_URL}mic-worklet.js`);
       if (this.ended) return this.release();
       const mic = new AudioWorkletNode(this.context, 'mic-capture', { numberOfOutputs: 0 });
       mic.port.onmessage = (e: MessageEvent<Float32Array>) => this.capture(e.data);
