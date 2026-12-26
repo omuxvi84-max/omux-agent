@@ -1,5 +1,6 @@
 export type Source = { title: string; url: string };
 export type Video = { id: string; title: string; channel: string; thumb: string; url: string };
+export type GeneratedImage = { id: string; alt: string };
 export type ToolNote = { name: string; status: 'done' | 'failed' | 'awaiting_approval'; summary: string };
 export type Attachment = { id: string; name: string; type: string; preview?: string };
 export type ModelChoice = { provider: string; id: string };
@@ -8,7 +9,7 @@ export type ModelProvider = { id: string; label: string; configured: boolean; re
 export type Message = {
   id: string; role: 'user' | 'assistant'; content: string; status: 'streaming' | 'complete' | 'error';
   error: string | null; attachments: Attachment[]; seq: number; created_at: string;
-  metadata: { sources: Source[]; tools: ToolNote[]; videos?: Video[]; stopped?: boolean };
+  metadata: { sources: Source[]; tools: ToolNote[]; videos?: Video[]; images?: GeneratedImage[]; stopped?: boolean };
 };
 export type Conversation = { id: string; title: string; pinned: boolean; agent_id: string | null; last_message_at: string };
 export type Agent = { id: string; name: string; description: string; instructions: string; is_default: boolean; icon: string };
@@ -30,13 +31,13 @@ export type Profile = {
   bio: string; timezone: string; locale: string; onboarded_at: string | null;
 };
 export type Appearance = {
-  theme?: 'midnight' | 'aurora' | 'dawn';
+  theme?: 'midnight' | 'aurora' | 'dawn' | 'light' | 'neu' | 'glass';
   accent?: 'indigo' | 'violet' | 'teal' | 'rose';
   fontScale?: number;
   reduceMotion?: boolean;
 };
 export type Prefs = {
-  memoryEnabled?: boolean; personality?: string; voice?: string; activeAgentId?: string | null; voiceLanguage?: 'en' | 'ny';
+  memoryEnabled?: boolean; personality?: string; mood?: string; voice?: string; activeAgentId?: string | null; voiceLanguage?: 'en' | 'ny';
   readingVoice?: string; readingRate?: number;
   appearance?: Appearance;
   notificationsEnabled?: boolean;

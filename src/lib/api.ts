@@ -51,6 +51,7 @@ export function normalise(row: any): Message {
       sources: Array.isArray(meta.sources) ? meta.sources.filter((s: any) => /^https?:\/\//.test(s?.url)) : [],
       tools: Array.isArray(meta.tools) ? meta.tools : [], stopped: Boolean(meta.stopped),
       videos: Array.isArray(meta.videos) ? meta.videos.filter((v: any) => /^[\w-]{6,20}$/.test(v?.id) && /^https:\/\/www\.youtube\.com\/watch\?v=/.test(v?.url)) : [],
+      images: Array.isArray(meta.images) ? meta.images.filter((v: any) => typeof v?.id === 'string' && /^[0-9a-f-]{36}$/i.test(v.id)).map((v: any) => ({ id: v.id, alt: String(v.alt ?? 'Generated image').slice(0, 160) })) : [],
     },
   };
 }
@@ -109,7 +110,7 @@ export async function googleStart() {
 export async function googleDisconnect() {
   await gateway('google', 'DELETE');
 }
-export async function requestLiveToken(body: { language: string; conversationId?: string; agentId?: string | null; handle?: string }) {
+export async function requestLiveToken(body: { language: string; conversationId?: string; agentId?: string | null; handle?: string; voice?: string }) {
   return (await (await gateway('live', 'POST', { ...body, timezone: timezone() })).json()) as { token: string; model: string };
 }
 
@@ -193,7 +194,10 @@ export async function savePrefs(patch: Prefs) {
   const { data, error } = await supabase.from('preferences').select('tools').eq('user_id', id).maybeSingle();
   if (error) throw new Error(error.message);
   const stored = data?.tools && typeof data.tools === 'object' && !Array.isArray(data.tools) ? data.tools : {};
-  ok(await supabase.from('preferences').upsert({ user_id: id, tools: { ...stored, ...patch } }).select());
+  const appearance = patch.appearance
+    ? { ...(stored.appearance && typeof stored.appearance === 'object' ? stored.appearance : {}), ...patch.appearance }
+    : stored.appearance;
+  ok(await supabase.from('preferences').upsert({ user_id: id, tools: { ...stored, ...patch, ...(patch.appearance ? { appearance } : {}) } }).select());
 }
 
 /** Stores one spoken exchange. Returns the conversation it went into. */

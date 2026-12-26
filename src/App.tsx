@@ -46,13 +46,32 @@ export default function App() {
   const notifications = useTable<{ id: string; read_at: string | null }>('notifications', () => supabase.from('notifications').select('id,read_at').order('created_at', { ascending: false }).limit(200));
 
   const [local, setLocal] = useState<Prefs>({});
+  const serverPrefs = useRef<Prefs>({});
   const prefs = useMemo<Prefs>(() => {
     const tools = Array.isArray(stored.rows) ? stored.rows[0]?.tools : undefined;
     const base = tools && typeof tools === 'object' && !Array.isArray(tools) ? tools : {};
-    return { ...base, ...local };
+    return { ...base, ...local, appearance: { ...(base.appearance ?? {}), ...(local.appearance ?? {}) } };
   }, [stored.rows, local]);
+  useEffect(() => {
+    const tools = Array.isArray(stored.rows) ? stored.rows[0]?.tools : undefined;
+    const next = tools && typeof tools === 'object' && !Array.isArray(tools) ? tools as Prefs : {};
+    const prev = serverPrefs.current;
+    serverPrefs.current = next;
+    setLocal((now) => {
+      const keys = ['personality', 'mood', 'voice', 'appearance'] as const;
+      const out = { ...now };
+      let changed = false;
+      for (const key of keys) {
+        if (key in now && JSON.stringify(prev[key]) !== JSON.stringify(next[key])) {
+          delete out[key];
+          changed = true;
+        }
+      }
+      return changed ? out : now;
+    });
+  }, [stored.rows]);
   const setPrefs = useCallback((patch: Prefs) => {
-    setLocal((now) => ({ ...now, ...patch }));
+    setLocal((now) => ({ ...now, ...patch, appearance: patch.appearance ? { ...(now.appearance ?? {}), ...patch.appearance } : now.appearance }));
     savePrefs(patch).catch(() => notify('That setting could not be saved.'));
   }, [notify]);
 
@@ -295,7 +314,7 @@ export default function App() {
         const id = n.data?.conversation_id;
         if (typeof id === 'string' && id) open(id);
       }} />}
-      {voice && <Voice language={prefs.voiceLanguage ?? 'en'} setLanguage={(voiceLanguage) => setPrefs({ voiceLanguage })} conversationId={chat.conversationId} agentId={agent?.id ?? null}
+      {voice && <Voice language={prefs.voiceLanguage ?? 'en'} setLanguage={(voiceLanguage) => setPrefs({ voiceLanguage })} voice={prefs.voice ?? 'Aoede'} setVoice={(next) => setPrefs({ voice: next })} conversationId={chat.conversationId} agentId={agent?.id ?? null}
         onTurn={(user, muxi) => chat.addSpoken(user, muxi, agent?.id ?? null)} onClose={() => setVoice(false)} />}
       {toast ? <div className="toast" role="status"><p>{toast}</p></div> : null}
     </div>
