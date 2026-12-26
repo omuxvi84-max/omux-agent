@@ -35,6 +35,8 @@ type EngineOptions = {
   androidSerial?: string;
   credentials?: CredentialVault | null;
   approvals?: ApprovalRepository;
+  /** Must match the approval repository's configured worker identity. */
+  workerId?: string;
 };
 
 function processOutput(result: ProcessResult): unknown {
@@ -52,14 +54,17 @@ export class WorkerEngine {
   private readonly android: AndroidWorker;
   private readonly mcp: McpWorker;
   private readonly processingApprovals = new Set<string>();
-  private readonly workerId = randomUUID();
+  private readonly workerId: string;
   private healthCache: { at: number; value: unknown } | null = null;
 
   constructor(private readonly options: EngineOptions) {
+    this.workerId = options.workerId ?? randomUUID();
     this.browser = options.browser ?? new BrowserWorker({ executablePath: options.browserExecutable, vault: options.credentials });
     this.android = options.android ?? new AndroidWorker({ adbPath: options.adbPath, serial: options.androidSerial });
     this.mcp = options.mcp ?? new McpWorker(options.mcpConfigs ?? []);
   }
+
+  get id(): string { return this.workerId; }
 
   async workspaceFor(principal: string): Promise<string> {
     if (!UUID.test(principal)) throw new Error('Invalid worker principal');
@@ -299,7 +304,12 @@ export class WorkerEngine {
     const isolated = await isolationAvailable();
     const value = {
       ok: true, service: 'omux-execution-worker', version: '1',
-      sandbox: { linux: isolated, python: isolated && pythonSandboxAvailable(), node: isolated && nodeSandboxAvailable(), git: isolated && gitSandboxAvailable(), shell: isolated && this.options.allowShell === true },
+      sandbox: {
+        linux: isolated,
+        python: this.options.allowCode !== false && isolated && pythonSandboxAvailable(),
+        node: this.options.allowCode !== false && isolated && nodeSandboxAvailable(),
+        git: isolated && gitSandboxAvailable(), shell: isolated && this.options.allowShell === true,
+      },
       browser, android, mcp,
     };
     this.healthCache = { at: Date.now(), value };
@@ -342,7 +352,7 @@ export class WorkerEngine {
         await repository.complete(row.id, result, this.workerId);
         processed++;
       } catch (error) {
-        await repository.complete(row.id, { ok: false, error: safeError(error) }, this.workerId).catch(() => {});
+        await repository.complete(row.id, { ok: false, error: safeError(error), tool: row.tool_id, principal: row.user_id, status: 'failed' }, this.workerId).catch(() => {});
       } finally {
         if (renewal) clearInterval(renewal);
         this.processingApprovals.delete(row.id);

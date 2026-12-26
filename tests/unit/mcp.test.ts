@@ -25,6 +25,8 @@ describe('MCP client', () => {
     expect(() => parseMcpConfigs(JSON.stringify([{ id: 'bad', transport: 'stdio', command: 'node', args: 'not-an-array' }]))).toThrow('args');
     expect(() => parseMcpConfigs(JSON.stringify([{ id: 'bad', transport: 'http', url: 'http://127.0.0.1:1', headers: { Host: 'other' } }]))).toThrow('forbidden');
     expect(() => parseMcpConfigs(JSON.stringify([{ id: 'bad', transport: 'http', url: 'https://user:pass@example.com' }]))).toThrow('credential-free');
+    expect(() => parseMcpConfigs(JSON.stringify([{ id: 'bad', transport: 'http', url: 'https://127.0.0.1:8443' }]))).toThrow('private or local');
+    expect(() => parseMcpConfigs(JSON.stringify([{ id: 'bad', transport: 'http', url: 'http://example.com' }]))).toThrow('public HTTPS or explicit loopback');
     expect(() => parseMcpConfigs(JSON.stringify([{ id: 'same', transport: 'http', url: 'https://example.com' }, { id: 'same', transport: 'http', url: 'https://example.com' }]))).toThrow('unique');
   });
 

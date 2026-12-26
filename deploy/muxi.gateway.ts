@@ -212,7 +212,8 @@ var WORKER_TOOL_DEFINITIONS = [
       path: text("Workspace file path"),
       username: text("Username for a credential-reference login"),
       passwordSelector: text("Password input selector"),
-      submit: text("Optional submit selector"),
+      submit: text("Submit selector for authenticate"),
+      successSelector: text("Required post-login element for authenticate"),
       checked: boolean(),
       waitForDownload: boolean()
     }, ["action"])
@@ -255,6 +256,19 @@ var WORKER_TOOL_DEFINITIONS = [
 var WORKER_TOOL_BY_NAME = new Map(WORKER_TOOL_DEFINITIONS.map((tool) => [tool.name, tool]));
 function isWorkerTool(name) {
   return WORKER_TOOL_BY_NAME.has(name);
+}
+function workerToolReady(name, health, server) {
+  const sandbox = health.sandbox ?? {};
+  if (name === "worker_shell") return sandbox.linux === true && sandbox.shell === true;
+  if (name === "worker_python") return sandbox.python === true;
+  if (name === "worker_node") return sandbox.node === true;
+  if (["worker_files", "worker_process", "worker_orchestrate"].includes(name)) return sandbox.linux === true;
+  if (name === "worker_git") return sandbox.linux === true && sandbox.git === true;
+  if (name === "browser_automation") return health.browser?.enabled === true && health.browser.ready === true;
+  if (name === "android_execute") return health.android?.enabled === true && health.android.ready === true;
+  if (name === "mcp_call") return Boolean(health.mcp?.some((entry) => entry.ready));
+  if (name.startsWith("mcp_")) return Boolean(health.mcp?.some((entry) => entry.ready && (!server || entry.id === server)));
+  return false;
 }
 function isReadOnly(tool, args) {
   if (tool === "worker_files") return args.action === "read" || args.action === "list" || args.action === "stat";
@@ -346,17 +360,7 @@ async function request(config2, method, path, body, signal) {
   }
 }
 function ready(name, body, server) {
-  const sandbox = body.sandbox ?? {};
-  if (name === "worker_shell") return sandbox.linux === true && sandbox.shell === true;
-  if (name === "worker_python") return sandbox.python === true;
-  if (name === "worker_node") return sandbox.node === true;
-  if (["worker_files", "worker_process", "worker_orchestrate"].includes(name)) return sandbox.linux === true;
-  if (name === "worker_git") return sandbox.linux === true && sandbox.git === true;
-  if (name === "browser_automation") return body.browser?.enabled === true && body.browser.ready === true;
-  if (name === "android_execute") return body.android?.enabled === true && body.android.ready === true;
-  if (name === "mcp_call") return Boolean(body.mcp?.some((server2) => server2.ready));
-  if (name.startsWith("mcp_")) return Boolean(body.mcp?.some((entry) => entry.ready && (!server || entry.id === server)));
-  return false;
+  return workerToolReady(name, body, server);
 }
 async function capabilities(principal, env2) {
   const cfg = config(env2);
@@ -1161,7 +1165,7 @@ async function createWorkerApproval(ctx, tool, args, summary, risk, signal) {
     const rows = await response.json().catch(() => null);
     if (!response.ok || !Array.isArray(rows) || rows[0]?.id !== id) throw new Error("Worker approval could not be created");
     if (signal?.aborted) throw new Error("Approval request was cancelled");
-    void audit(ctx, "worker.approval_requested", { tool, risk, approval_id: id });
+    await audit(ctx, "worker.approval_requested", { tool, risk, approval_id: id });
     return { id };
   } catch (error) {
     await cleanup();
@@ -2584,11 +2588,20 @@ async function models(req, ctx) {
 async function audit(ctx, action, details = {}) {
   const service = env("SUPABASE_SERVICE_ROLE_KEY");
   if (!service) return;
+  const metadata = details && typeof details === "object" && !Array.isArray(details) ? details : {};
+  const resourceType = action.startsWith("worker.approval") ? "approval" : action.startsWith("tool.") ? "tool" : action.startsWith("data.") ? "export" : action.startsWith("account.") ? "account" : "muxi";
+  const approvalId = typeof metadata.approval_id === "string" && /^[0-9a-f-]{36}$/i.test(metadata.approval_id) ? metadata.approval_id : null;
   try {
     const res = await fetch(`${env("SUPABASE_URL")}/rest/v1/audit_logs`, {
       method: "POST",
       headers: { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json", Prefer: "return=minimal" },
-      body: JSON.stringify({ action, details })
+      body: JSON.stringify({
+        actor_user_id: action !== "account.deleted" && /^[0-9a-f-]{36}$/i.test(ctx.userId) ? ctx.userId : null,
+        action,
+        resource_type: resourceType,
+        resource_id: resourceType === "approval" ? approvalId : null,
+        details: metadata
+      })
     });
     if (!res.ok) log("warn", "audit_write_failed", String(res.status));
   } catch {

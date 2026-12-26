@@ -66,4 +66,31 @@ describe('approved worker processing', () => {
     expect(repository.complete).toHaveBeenCalledWith(APPROVAL, expect.objectContaining({ status: 'completed', ok: true }), expect.any(String));
     await engine.close();
   });
+
+  it('uses one worker identity for claim, authorization, completion and audit metadata', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetch = vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, init });
+      if (url.includes('/rpc/claim_worker_approval')) return response([row()]);
+      if (url.includes('/rpc/renew_worker_approval')) return response(true);
+      if (url.includes('/rest/v1/approvals') && init?.method === 'PATCH') return response([row()]);
+      if (url.includes('/rest/v1/approvals')) return response([row()]);
+      if (url.includes('/rest/v1/audit_logs')) return response({});
+      throw new Error(`Unexpected fixture request: ${url}`);
+    });
+    const repository = new SupabaseApprovalRepository({ url: 'https://db.test', serviceKey: 'service-key', fetch: fetch as typeof fetch, workerId: 'worker-one' });
+    const engine = new WorkerEngine({ workspaceRoot: await mkdtemp(path.join(tmpdir(), 'omux-approval-test-')), approvals: repository, workerId: 'worker-one' });
+    await expect(engine.processApproved()).resolves.toBe(1);
+    expect(engine.id).toBe('worker-one');
+    const claim = calls.find((call) => call.url.includes('/rpc/claim_worker_approval'));
+    expect(JSON.parse(String(claim?.init?.body))).toEqual({ worker_id: 'worker-one' });
+    expect(calls.some((call) => call.url.includes('worker_claimed_by=eq.worker-one'))).toBe(true);
+    const audit = calls.find((call) => call.url.includes('/rest/v1/audit_logs'));
+    const event = JSON.parse(String(audit?.init?.body));
+    expect(event).toMatchObject({ actor_user_id: USER, resource_type: 'execution', resource_id: APPROVAL });
+    expect(event.details).toMatchObject({ tool: 'worker_files', status: 'completed' });
+    expect(JSON.stringify(event)).not.toContain('hello');
+    await engine.close();
+  });
 });

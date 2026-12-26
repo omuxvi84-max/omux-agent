@@ -1,11 +1,10 @@
 // Edge Function entrypoint. Answers CORS preflight immediately, then loads the
 // minified gateway. The mangled export name changes every minify, so we only
 // require ` as handler` — pinning `Tt as handler` took chat down.
+// Immutable artifact commit; update separately after rebuilding the bundle.
 const SRC = [
-  'https://cdn.jsdelivr.net/gh/omuxvi84-max/omux-agent@7cddaa9d9ac8e1fd265dfef26815b0fa7248aab4/deploy/muxi.min.js',
-  'https://raw.githubusercontent.com/omuxvi84-max/omux-agent/7cddaa9d9ac8e1fd265dfef26815b0fa7248aab4/deploy/muxi.min.js',
-  'https://cdn.jsdelivr.net/gh/omuxvi84-max/omux-agent@eeaa843f800d7188bf6685ab9489470892c093e3/deploy/muxi.min.js',
-  'https://raw.githubusercontent.com/omuxvi84-max/omux-agent/eeaa843f800d7188bf6685ab9489470892c093e3/deploy/muxi.min.js',
+  'https://cdn.jsdelivr.net/gh/omuxvi84-max/omux-agent@af6d05ddda5678e17a382b41fb69e5165fd5d504/deploy/muxi.min.js',
+  'https://raw.githubusercontent.com/omuxvi84-max/omux-agent/af6d05ddda5678e17a382b41fb69e5165fd5d504/deploy/muxi.min.js',
 ];
 
 function cors(req: Request): Record<string, string> {

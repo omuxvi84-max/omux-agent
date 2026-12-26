@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { assertPublicUrl, publicHostname } from './browser';
 import { stableStringify } from './protocol';
 import { validateJsonSchema } from './schema';
 
@@ -23,6 +24,29 @@ const cleanEnv = { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: '/tmp', LANG: 'C.
 const idPattern = /^[a-zA-Z0-9_-]{1,80}$/;
 const toolPattern = /^[a-zA-Z0-9_-]{1,120}$/;
 const headerName = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const LOOPBACK_HTTP = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+function localHttp(url: URL): boolean {
+  return url.protocol === 'http:' && LOOPBACK_HTTP.has(url.hostname.toLowerCase());
+}
+
+function validateMcpUrl(url: URL): void {
+  if (url.username || url.password || url.hash) throw new Error('MCP HTTP URL must be a credential-free public HTTPS or local URL');
+  if (url.protocol === 'https:') {
+    if (!publicHostname(url.hostname.replace(/^\[|\]$/g, ''))) throw new Error('MCP HTTP URL must not target a private or local address');
+    return;
+  }
+  if (!localHttp(url)) throw new Error('MCP HTTP URL must use public HTTPS or explicit loopback HTTP');
+}
+
+async function assertMcpDestination(raw: string): Promise<void> {
+  const url = new URL(raw);
+  validateMcpUrl(url);
+  // Loopback HTTP is an explicit operator fixture/deployment exception. Every
+  // other destination gets the same DNS and private-address checks as browser
+  // navigation, repeated immediately before the request.
+  if (!localHttp(url)) await assertPublicUrl(url.toString());
+}
 
 function record(value: unknown, label: string, max: number): Record<string, string> {
   if (value === undefined) return {};
@@ -70,8 +94,7 @@ export function validateMcpConfig(value: unknown): McpServerConfig {
     if (typeof config.url !== 'string' || config.url.length > 2_000) throw new Error('MCP HTTP URL is invalid');
     let url: URL;
     try { url = new URL(config.url); } catch { throw new Error('MCP HTTP URL is invalid'); }
-    if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))
-      || url.username || url.password || url.hash) throw new Error('MCP HTTP URL must be a credential-free public HTTPS or local URL');
+    validateMcpUrl(url);
     if (config.command !== undefined || config.args !== undefined || config.cwd !== undefined || config.env !== undefined) throw new Error('MCP HTTP server cannot have stdio fields');
     const headers = record(config.headers, 'MCP headers', 50);
     if (Object.keys(headers).some((key) => /^(host|content-length|connection|transfer-encoding)$/i.test(key))) throw new Error('MCP headers contain a forbidden field');
@@ -163,11 +186,7 @@ export class McpWorker {
     if (!configured || !idPattern.test(id)) throw new Error('MCP server is not configured');
     const config = validateMcpConfig(configured);
     if (config.transport === 'stdio' && (!config.command || config.command.includes('\0'))) throw new Error('MCP stdio command is invalid');
-    if (config.transport === 'http') {
-      const url = new URL(config.url ?? '');
-      if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) throw new Error('MCP HTTP URL must use https');
-      if (url.username || url.password) throw new Error('Credentials must not be embedded in MCP URLs');
-    }
+    if (config.transport === 'http') validateMcpUrl(new URL(config.url ?? ''));
     return config;
   }
 
@@ -282,6 +301,7 @@ export class McpWorker {
       return request.finally(() => signal?.removeEventListener('abort', abort));
     }
     const timeout = AbortSignal.timeout(timeoutMs);
+    await assertMcpDestination(config.url!);
     const response = await fetch(config.url!, {
       method: 'POST',
       headers: {
@@ -290,7 +310,7 @@ export class McpWorker {
         ...(config.headers ?? {}),
       },
       body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
-      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+      redirect: 'error', signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
     });
     const session = response.headers.get('mcp-session-id');
     if (session) connection.sessionId = session.slice(0, 200);
@@ -309,6 +329,7 @@ export class McpWorker {
       connection.child?.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', method, params })}\n`);
       return;
     }
+    await assertMcpDestination(config.url!);
     const response = await fetch(config.url!, {
       method: 'POST',
       headers: {
@@ -316,7 +337,7 @@ export class McpWorker {
         ...(connection.sessionId ? { 'Mcp-Session-Id': connection.sessionId, 'MCP-Protocol-Version': '2024-11-05' } : {}),
         ...(config.headers ?? {}),
       },
-      body: JSON.stringify({ jsonrpc: '2.0', method, params }), signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify({ jsonrpc: '2.0', method, params }), redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
     });
     const session = response.headers.get('mcp-session-id');
     if (session) connection.sessionId = session.slice(0, 200);
