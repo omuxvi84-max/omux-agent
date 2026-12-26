@@ -207,6 +207,7 @@ async function authenticate(req: Request): Promise<Ctx> {
 }
 
 const asList = (v: unknown): any[] => Array.isArray(v) ? v : [];
+const first = (v: unknown): any => asList(v)[0];
 
 async function db(ctx: Ctx, path: string, method = 'GET', body?: unknown): Promise<any> {
   const res = await fetch(`${env('SUPABASE_URL')}/rest/v1/${path}`, {
@@ -256,7 +257,7 @@ const listModels = (p: Provider) => cached(p, async () => {
   });
   if (!res.ok) throw new Error(String(res.status));
   const body = await res.json();
-  const raw: Json[] = body.data ?? body.models ?? [];
+  const raw = asList(body.data ?? body.models);
   let ids = raw.map((m: Json) => String(m.id ?? m.name ?? '').replace(/^models\//, '').replace(/^opencode\//, '')).filter(Boolean);
   if (p === 'opencode') ids = ids.filter(opencodeChatFree);
   if (p === 'openrouter') ids = ids.filter((id) => id.includes(':free') || PROVIDERS.openrouter.core.includes(id) || PROVIDERS.openrouter.think.includes(id));
@@ -478,7 +479,7 @@ async function searchWeb(query: string): Promise<{ sources: Source[]; text: stri
     body: JSON.stringify({ query: clip(query, 400), type: 'auto', numResults: 6, contents: { text: { maxCharacters: 1200 } } }),
   });
   if (!res.ok) throw new Error(`Web search returned ${res.status}`);
-  const results: Json[] = ((await res.json()).results ?? []).filter((r: Json) => /^https?:\/\//.test(r.url));
+  const results = asList((await res.json()).results).filter((r: Json) => /^https?:\/\//.test(r.url));
   return {
     sources: results.map((r) => ({ title: clip(r.title || r.url, 160), url: String(r.url) })),
     text: results.map((r, i) => `[${i + 1}] ${r.title ?? r.url}\n${r.url}\n${r.publishedDate ?? ''}\n${clip(r.text, 1200)}`).join('\n\n') || 'No results.',
@@ -602,7 +603,7 @@ async function searchYouTube(query: string): Promise<{ videos: Video[]; text: st
   url.searchParams.set('key', key);
   const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`YouTube returned ${res.status}`);
-  const items: Json[] = (await res.json()).items ?? [];
+  const items = asList((await res.json()).items);
   const videos: Video[] = items.map((item) => {
     const id = String(item.id?.videoId ?? '');
     return {
@@ -760,7 +761,7 @@ async function runTool(ctx: Ctx, name: string, raw: string, sources: Source[], v
       return { result: `Task added: ${title}`, note: note('done', `Added task “${clip(title, 80)}”`) };
     }
     if (name === 'list_tasks') {
-      const tasks = await db(ctx, 'tasks?select=title,status,created_at&order=created_at.desc&limit=50');
+      const tasks = asList(await db(ctx, 'tasks?select=title,status,created_at&order=created_at.desc&limit=50'));
       return { result: JSON.stringify(tasks), note: note('done', 'Read your tasks') };
     }
     throw new Error(`Unknown tool ${name}`);
@@ -784,14 +785,14 @@ async function chat(req: Request, ctx: Ctx): Promise<Response> {
   const prefs = await preferences(ctx);
   let conversation: Json;
   if (isUuid(body.conversationId)) {
-    conversation = (await db(ctx, `conversations?id=eq.${body.conversationId}&select=id,agent_id`))[0];
+    conversation = first(await db(ctx, `conversations?id=eq.${body.conversationId}&select=id,agent_id`));
     if (!conversation) throw new HttpError(404, 'This conversation no longer exists');
   } else {
-    const agentId = isUuid(body.agentId) && (await db(ctx, `agents?id=eq.${body.agentId}&select=id`)).length ? body.agentId : null;
-    conversation = (await db(ctx, 'conversations', 'POST', {
+    const agentId = isUuid(body.agentId) && asList(await db(ctx, `agents?id=eq.${body.agentId}&select=id`)).length ? body.agentId : null;
+    conversation = first(await db(ctx, 'conversations', 'POST', {
       user_id: ctx.userId, title: (content || attachments[0]?.name || 'New chat').replace(/\s+/g, ' ').slice(0, 60),
       agent_id: agentId, model_key: body.think ? 'reasoner' : 'core',
-    }))[0];
+    }));
   }
   if (!conversation?.id) throw new HttpError(500, 'Could not start this chat. Please try again.');
 
@@ -807,17 +808,17 @@ async function chat(req: Request, ctx: Ctx): Promise<Response> {
     if (!history.length) throw new HttpError(400, 'Nothing to retry');
     userMessage = history.at(-1)!;
   } else {
-    userMessage = (await db(ctx, 'messages', 'POST', {
+    userMessage = first(await db(ctx, 'messages', 'POST', {
       ...(isUuid(body.messageId) ? { id: body.messageId } : {}),
       conversation_id: conversation.id, user_id: ctx.userId, role: 'user', content, attachments,
-    }))[0];
+    }));
     if (!userMessage?.id) throw new HttpError(500, 'Your message could not be saved. Please try again.');
     history.push({ ...userMessage });
   }
   history = history.filter((m) => m.role === 'user' || m.content?.trim());
-  const answer: Json = (await db(ctx, 'messages', 'POST', {
+  const answer: Json = first(await db(ctx, 'messages', 'POST', {
     conversation_id: conversation.id, user_id: ctx.userId, role: 'assistant', content: '', status: 'streaming',
-  }))[0];
+  }));
   if (!answer?.id) throw new HttpError(500, 'Could not start this chat. Please try again.');
 
   const abort = new AbortController();
@@ -1109,7 +1110,9 @@ async function deleteAccount(req: Request, ctx: Ctx): Promise<Response> {
   for (;;) {
     const list = await fetch(`${base}/storage/v1/object/list/${BUCKET}`, { method: 'POST', headers: admin, body: JSON.stringify({ prefix: ctx.userId, limit: 1000 }) });
     if (!list.ok) throw new HttpError(502, 'Could not remove your files. Nothing else was deleted.');
-    const names: string[] = (await list.json()).map((o: Json) => `${ctx.userId}/${o.name}`);
+    const listed = await list.json().catch(() => null);
+    if (!Array.isArray(listed)) throw new HttpError(502, 'Could not remove your files. Nothing else was deleted.');
+    const names: string[] = listed.map((o: Json) => `${ctx.userId}/${o.name}`);
     if (!names.length) break;
     const removed = await fetch(`${base}/storage/v1/object/${BUCKET}`, { method: 'DELETE', headers: admin, body: JSON.stringify({ prefixes: names }) });
     if (!removed.ok) throw new HttpError(502, 'Could not remove your files. Nothing else was deleted.');
