@@ -11,7 +11,7 @@ import Onboarding from './components/Onboarding';
 import Settings, { type SettingsPage } from './components/Settings';
 import { SkelChats, SkelMessages } from './components/Skeleton';
 import Voice from './components/Voice';
-import { getProfile, ok, savePrefs } from './lib/api';
+import { getProfile, ok, prefetchModels, savePrefs } from './lib/api';
 import { readAloud, spoken } from './lib/speech';
 import { supabase } from './lib/supabase';
 import type { Approval, Conversation, Message, Prefs } from './lib/types';
@@ -101,6 +101,7 @@ export default function App() {
   const [profile, setProfile] = useState<{ display_name: string | null; onboarded_at: string | null; locale: string | null } | null>(null);
   const [profileLoaded, setProfileLoaded] = useState(false);
   useEffect(() => {
+    prefetchModels();
     void supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user.email ?? ''));
     void getProfile().then((p) => setProfile(p ? { display_name: p.display_name, onboarded_at: p.onboarded_at, locale: p.locale } : null))
       .catch(() => setProfile(null)).finally(() => setProfileLoaded(true));

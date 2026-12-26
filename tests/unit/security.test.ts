@@ -7,6 +7,8 @@ const speech = readFileSync('supabase/functions/muxi-speech/index.ts', 'utf8');
 const clientApi = readFileSync('src/lib/api.ts', 'utf8');
 const settings = readFileSync('src/components/Settings.tsx', 'utf8');
 const composer = readFileSync('src/components/Composer.tsx', 'utf8');
+const html = readFileSync('index.html', 'utf8');
+const vercel = readFileSync('vercel.json', 'utf8');
 const completion = readFileSync('supabase/migrations/20261225120000_app_completion.sql', 'utf8');
 
 const TABLES = [
@@ -76,6 +78,11 @@ describe('edge function controls', () => {
     expect(speech).toContain("env('APP_ORIGIN')");
     expect(gateway).toContain('Origin not allowed');
     expect(speech).toContain('Origin not allowed');
+    expect(gateway).toContain('Permissions-Policy');
+    expect(html).toContain('Content-Security-Policy');
+    expect(html).toContain("frame-ancestors 'none'");
+    expect(vercel).toContain('X-Frame-Options');
+    expect(vercel).toContain('nosniff');
   });
 
   it('tells the model to keep secrets and its own internals private', () => {
@@ -106,6 +113,16 @@ describe('edge function controls', () => {
     expect(gateway).toContain("await limit(ctx, 'export', 3)");
     expect(gateway).toContain("await limit(ctx, 'account_delete', 3)");
     expect(speech).toContain("bucket_name: 'speech', max_per_minute: 40");
+  });
+
+  it('serves models from a short cache and only pings preferred ids', () => {
+    expect(gateway).toContain('const FRESH_MS = 120_000');
+    expect(gateway).toContain('const STALE_MS = 1_800_000');
+    expect(gateway).toContain('AbortSignal.timeout(2500)');
+    expect(gateway).toContain("Cache-Control': 'private, max-age=30'");
+    expect(clientApi).toContain('export function peekModels');
+    expect(clientApi).toContain('export function prefetchModels');
+    expect(composer).toContain('peekModels()');
   });
 
   it('connects every client gateway call to a muxi route', () => {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, AudioLines, Brain, Check, ChevronDown, Cpu, FileText, Globe, LoaderCircle, Plus, Square, X } from 'lucide-react';
-import { FILE_ACCEPT, listModels, upload } from '../lib/api';
+import { FILE_ACCEPT, listModels, peekModels, upload } from '../lib/api';
 import type { Attachment, ModelChoice, ModelProvider } from '../lib/types';
 
 type Props = {
@@ -93,12 +93,19 @@ export default function Composer({ name, busy, think, search, offline, setThink,
 
 function ModelPicker({ model, setModel, notify }: { model: ModelChoice | null; setModel: (m: ModelChoice | null) => void; notify: (t: string) => void }) {
   const [open, setOpen] = useState(false);
-  const [loaded, setLoaded] = useState(false);
   const [query, setQuery] = useState('');
-  const [providers, setProviders] = useState<ModelProvider[]>([]);
+  const [providers, setProviders] = useState<ModelProvider[]>(() => peekModels());
+  const [loaded, setLoaded] = useState(() => peekModels().length > 0);
   const box = useRef<HTMLDivElement>(null);
   const auto = !model?.provider || !model?.id;
   const label = auto ? 'Auto' : model.id.replace(/:free$/i, '').split('/').pop() ?? 'Model';
+
+  useEffect(() => {
+    void listModels()
+      .then((data) => setProviders(data.providers))
+      .catch(() => { if (!peekModels().length) notify('Models could not be loaded. Check your connection.'); })
+      .finally(() => setLoaded(true));
+  }, [notify]);
 
   useEffect(() => {
     if (!open) return;
@@ -107,12 +114,7 @@ function ModelPicker({ model, setModel, notify }: { model: ModelChoice | null; s
     return () => { clearTimeout(timer); document.removeEventListener('click', close); };
   }, [open]);
 
-  const load = () => {
-    setOpen((v) => !v);
-    if (loaded) return;
-    void listModels().then((data) => setProviders(Array.isArray(data?.providers) ? data.providers : [])).catch(() => notify('Models could not be loaded. Check your connection.'))
-      .finally(() => setLoaded(true));
-  };
+  const load = () => setOpen((v) => !v);
 
   const q = query.trim().toLowerCase();
   const shown = providers.map((p) => ({
