@@ -238,7 +238,7 @@ function VoicePage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPref
 function PersonalityPage({ prefs, setPrefs }: Common & { prefs: Prefs; setPrefs: (p: Prefs) => void }) {
   return (
     <div className="fields">
-      <p className="note">Personality is how Muxi writes. Mood is the temperature of the room. You can also ask Muxi to switch these in chat.</p>
+      <p className="note">Personality is how Muxi writes. Mood is how Muxi feels in the room. It also moves with what is happening, the way a person would — you can still set it here.</p>
       <section className="settings-group">
         <h3>Personality</h3>
         <div className="choice-grid" role="radiogroup" aria-label="Personality">
@@ -266,7 +266,7 @@ function PersonalityPage({ prefs, setPrefs }: Common & { prefs: Prefs; setPrefs:
       <label className="switch">Use memory in chats
         <input type="checkbox" role="switch" checked={prefs.memoryEnabled !== false} onChange={(e) => setPrefs({ memoryEnabled: e.target.checked })} />
       </label>
-      <p className="note">Personality and mood change how Muxi writes and speaks. You can also ask Muxi to switch them. Memory lets Muxi recall facts you asked it to remember.</p>
+      <p className="note">Personality stays until you change it. Mood lingers, then shifts with the conversation. Memory lets Muxi recall facts you asked it to remember.</p>
     </div>
   );
 }
