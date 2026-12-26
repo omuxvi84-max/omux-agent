@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as Native } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { ArrowDown, Bell, LogOut, MessageCirclePlus, MoreHorizontal, Pencil, Pin, PinOff, Search, Trash2, User } from 'lucide-react';
+import { ArrowDown, Bell, MessageCirclePlus, MoreHorizontal, Pencil, Pin, PinOff, Search, Settings as Gear, Trash2 } from 'lucide-react';
 import Composer from './components/Composer';
 import Logo from './components/Logo';
 import MessageItem from './components/MessageItem';
@@ -76,7 +76,11 @@ export default function App() {
       const out = { ...now };
       let changed = false;
       for (const key of keys) {
-        if (key in now && JSON.stringify(prev[key]) !== JSON.stringify(next[key])) {
+        if (!(key in now)) continue;
+        const incoming = JSON.stringify(next[key]);
+        const ours = JSON.stringify(now[key]);
+        const previous = JSON.stringify(prev[key]);
+        if (incoming === ours || incoming !== previous) {
           delete out[key];
           changed = true;
         }
@@ -251,7 +255,7 @@ export default function App() {
   }
 
   return (
-    <div className="app">
+    <div className={drawer ? 'app menu-open' : 'app'}>
       <aside className={drawer ? 'drawer open' : 'drawer'} aria-label="Chat sessions">
         <div className="brand"><Logo size={26} /> Muxi</div>
         <button className="secondary" onClick={() => open(null)}><MessageCirclePlus /> New chat</button>
@@ -274,10 +278,6 @@ export default function App() {
           ))}
           {!shown.length && <li className="empty">{filter ? 'No chats match.' : 'Your chats will appear here.'}</li>}
         </ul>}
-        <div className="drawer-foot">
-          <button className="text" onClick={() => { setDrawer(false); setSettings('hub'); }}><User /> Account</button>
-          <button className="text" onClick={() => void supabase.auth.signOut({ scope: 'local' })}><LogOut /> Sign out</button>
-        </div>
       </aside>
       {drawer && <button className="scrim" aria-label="Close menu" onClick={() => { setDrawer(false); setMenu(null); }} />}
 
@@ -289,10 +289,10 @@ export default function App() {
               ? <span className="brand-pill"><Logo size={18} /> Muxi</span>
               : <span>{current?.title || 'New chat'}</span>}
           </h1>
-          <button className="icon" aria-label="New chat" onClick={() => open(null)}><MessageCirclePlus /></button>
-          <button className="icon bell" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} onClick={() => setNotifs(true)}>
+          <button className="icon bell" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} onClick={() => { setDrawer(false); setNotifs(true); }}>
             <Bell />{unread > 0 && <span className="badge-count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
           </button>
+          <button className="icon" aria-label="Settings" onClick={() => { setDrawer(false); setSettings('hub'); }}><Gear /></button>
         </header>
         <div className="scroller" ref={scroller} onScroll={(e) => {
           const el = e.currentTarget;
@@ -340,7 +340,7 @@ export default function App() {
           onSend={(text, files) => { hush(); pinned.current = true; return chat.send(text, files, { think, search, agentId: null, model: prefs.model ?? null }); }} />
       </main>
 
-      <Suspense fallback={<div className="settings-page" aria-busy="true" aria-label="Loading"><header><h1>Account</h1></header><div className="settings-body"><SkelForm /></div></div>}>
+      <Suspense fallback={<div className="settings-page" aria-busy="true" aria-label="Loading"><header><h1>Settings</h1></header><div className="settings-body"><SkelForm /></div></div>}>
         {settings && <Settings page={settings} onPage={setSettings} onClose={() => setSettings(null)} {...{ notify, prefs, setPrefs, email }}
           onChatsCleared={() => { chat.stop(); open(null); void conversations.reload(); }} />}
         {notifs && <Notifications onClose={() => setNotifs(false)} notify={notify} onSelect={(n) => {

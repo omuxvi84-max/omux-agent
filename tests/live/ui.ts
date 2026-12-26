@@ -29,16 +29,14 @@ const send = async (text: string) => {
 const menu = async (item: string) => { await page.click('[aria-label="Open menu"]'); await page.waitForSelector('.drawer.open'); await page.locator('.drawer').getByRole('button', { name: item, exact: true }).click(); };
 const closeSheet = () => page.getByRole('button', { name: 'Close settings' }).click();
 const openAccount = async () => {
-  await page.click('[aria-label="Open menu"]');
-  await page.waitForSelector('.drawer.open');
-  await page.locator('.drawer').getByRole('button', { name: 'Account', exact: true }).click();
+  await page.click('[aria-label="Settings"]');
   await page.waitForSelector('.settings-hub');
 };
 const settingsPage = async (item: string) => {
   await openAccount();
   const rows = page.locator('button.settings-row');
   const index = await rows.evaluateAll((els, wanted) => els.findIndex((el) => el.querySelector('strong')?.textContent?.trim() === wanted), item);
-  if (index < 0) throw new Error(`Account item not found: ${item}`);
+  if (index < 0) throw new Error(`Settings item not found: ${item}`);
   await rows.nth(index).click();
 };
 const roles = (p: Page) => p.locator('.message').evaluateAll((all) => all.map((m) => (m.classList.contains('user') ? 'u' : 'a')).join(''));
@@ -191,9 +189,9 @@ await group('Live voice', async () => {
   }
 });
 await group('Leaving', async () => {
-  await page.click('[aria-label="Open menu"]');
-  await page.waitForSelector('.drawer.open');
-  await page.locator('.drawer').getByRole('button', { name: 'Sign out', exact: true }).click();
+  await page.click('[aria-label="Settings"]');
+  await page.waitForSelector('.settings-hub');
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await page.fill('input[type=email]', email);
   await page.fill('input[type=password]', password);
   await page.getByRole('button', { name: 'Sign in' }).click();
