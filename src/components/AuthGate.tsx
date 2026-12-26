@@ -6,7 +6,6 @@ import { ArrowLeft, Check, Eye, EyeOff, Mail, Lock, User } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { friendlyAuthError, passwordStrength, validEmail, validUsername } from '../lib/validation';
 import Logo from './Logo';
-import LoveFx from './LoveFx';
 import Mascot from './Mascot';
 import Splash from './Splash';
 
@@ -109,7 +108,6 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const signup = mode === 'signup';
   return (
     <div className="auth gate">
-      <LoveFx />
       <form onSubmit={submit} noValidate>
         <div className="auth-hero"><Mascot size={108} state="idle" /></div>
         <div className="auth-brand"><Logo size={28} /><span>Muxi</span></div>
