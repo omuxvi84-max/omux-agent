@@ -39,7 +39,7 @@ svg { flex: none; }
 .empty { color: var(--soft); padding: 16px 0; }
 
 /* Layout */
-.app { height: 100%; display: flex; background: var(--sky); overflow: hidden; }
+.app { height: 100%; display: flex; background: var(--sky); overflow: hidden; position: relative; }
 main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 main > header { padding: calc(var(--top) + 8px) 8px 8px; display: flex; align-items: center; border-bottom: 1px solid rgb(255 255 255 / .08); background: rgb(10 16 32 / .28); backdrop-filter: saturate(1.6) blur(22px); }
 main > header h1 { flex: 1; min-width: 0; text-align: center; font-size: 17px; font-weight: 650; letter-spacing: -.02em; display: grid; justify-items: center; line-height: 1.15; }
@@ -645,3 +645,43 @@ html { font-size: calc(16px * var(--font-scale, 1)); }
 @keyframes blink { 0%, 42%, 48%, 100% { scale: 1 1; } 45% { scale: 1 0.08; } }
 @keyframes spark { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
 @keyframes wave { 0%, 100% { rotate: 0deg; } 50% { rotate: -18deg; } }
+
+.hello .mascot.ghost { animation: float 3.4s ease-in-out infinite, arrive .85s var(--out) both; }
+.love-fx {
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 2;
+}
+.gate > .love-fx { z-index: 0; }
+.love-spark, .love-splash { position: absolute; display: block; pointer-events: none; }
+.love-spark {
+  width: 7px; height: 7px; border-radius: 50%;
+  left: calc(4% + var(--i, 0) * 5.7%);
+  top: calc(6% + var(--i, 0) * 5.4%);
+  background: #fff;
+  box-shadow: 0 0 10px 3px rgb(255 150 210 / .9), 0 0 22px rgb(124 92 255 / .65);
+  animation: love-spark 2.8s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * -.22s);
+}
+.love-splash {
+  width: 34vw; height: 34vw; max-width: 280px; max-height: 280px; border-radius: 50%;
+  left: calc(-8% + var(--i, 0) * 16%);
+  top: calc(62% - var(--i, 0) * 11%);
+  filter: blur(32px);
+  opacity: .42;
+  background: hsl(calc(320 + var(--i, 0) * 26), 92%, 62%);
+  animation: love-fly 12s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * -1.7s);
+}
+.love-fx.dense .love-spark { box-shadow: 0 0 12px 4px rgb(255 180 80 / .85), 0 0 26px rgb(255 80 180 / .7); }
+@keyframes love-spark {
+  0%, 100% { opacity: .15; transform: scale(.6) translate(0, 0); }
+  40% { opacity: 1; transform: scale(1.35) translate(8px, -14px); }
+  70% { opacity: .55; transform: scale(.9) translate(-6px, 10px); }
+}
+@keyframes love-fly {
+  0% { transform: translate(0, 0) scale(1); }
+  35% { transform: translate(18%, -28%) scale(1.18); }
+  70% { transform: translate(-12%, -8%) scale(.92); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+:root[data-mood="love"] .app { --send: #e56b8a; }
+:root[data-reduce-motion="true"] .love-fx { display: none; }

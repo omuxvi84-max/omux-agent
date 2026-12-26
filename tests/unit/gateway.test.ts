@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { choose, handler, shouldThink, sseData } from '../../supabase/functions/muxi/index';
+import { choose, handler, shouldThink, sseData, taskKind } from '../../supabase/functions/muxi/index';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const CONVO = '22222222-2222-4222-8222-222222222222';
@@ -282,6 +282,13 @@ describe('thinking', () => {
     expect(shouldThink('hi', true)).toBe(true);
     expect(shouldThink('Compare these two architectures and recommend one', false)).toBe(true);
     expect(shouldThink('x'.repeat(240), false)).toBe(true);
+  });
+
+  it('routes code, writing and thinking to dedicated model lanes', () => {
+    expect(taskKind('hi', false)).toBe('chat');
+    expect(taskKind('fix this typescript bug', false)).toBe('code');
+    expect(taskKind('write a short poem', false)).toBe('write');
+    expect(taskKind('hi', true)).toBe('think');
   });
 });
 

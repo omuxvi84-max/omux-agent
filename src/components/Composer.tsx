@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, AudioLines, Brain, Check, ChevronDown, Cpu, FileText, Globe, LoaderCircle, Plus, Square, X } from 'lucide-react';
 import { FILE_ACCEPT, listModels, peekModels, upload } from '../lib/api';
 import type { Attachment, ModelChoice, ModelProvider } from '../lib/types';
+import { SkelList } from './Skeleton';
 
 type Props = {
   name: string; busy: boolean; think: boolean; search: boolean; offline?: boolean;
@@ -134,12 +135,12 @@ function ModelPicker({ model, setModel, notify }: { model: ModelChoice | null; s
           <button type="button" role="option" aria-selected={auto} className={auto ? 'on' : ''} onClick={() => { setModel(null); setOpen(false); }}>
             <strong>Auto</strong><small>Fastest working model</small>{auto && <Check />}
           </button>
-          {!loaded && <p className="note">Checking models…</p>}
+          {!loaded && <SkelList rows={5} label="Loading models" />}
           {loaded && !shown.length && <p className="note">No models are reachable right now.</p>}
           {shown.map((p) => (
             <section key={p.id}>
               <h3>{p.label}</h3>
-              {p.models.slice(0, 12).map((m) => {
+              {p.models.slice(0, 32).map((m) => {
                 const on = model?.provider === p.id && model?.id === m.id;
                 return (
                   <button key={m.id} type="button" role="option" aria-selected={on} disabled={!p.configured} className={on ? 'on' : ''} onClick={() => { setModel({ provider: p.id, id: m.id }); setOpen(false); }}>
