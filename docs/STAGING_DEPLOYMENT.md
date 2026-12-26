@@ -1,6 +1,6 @@
 # Staging deployment and remote validation plan
 
-**Status: staging schema and database/RLS SQL checks are complete; local gateway checks and all local checks pass. Real Auth HTTP, hosted gateway, storage HTTP, and remote worker execution remain blocked pending email delivery, secure secrets, a real HTTPS worker endpoint, and network access from the test environment.**
+**Status: staging schema/database RLS SQL checks and local checks pass. Staging `muxi`, `muxi-speech`, and `muxi-jobs` are deployed as v1 ACTIVE functions; the real `muxi/health` request succeeds. Real Auth HTTP, protected gateway flows, storage HTTP, scheduled jobs, and remote worker execution remain untested or blocked pending email delivery, worker configuration, and runtime verification.**
 
 ## Confirmed starting point
 
@@ -29,8 +29,8 @@
 - The worker approval and registry migrations are applied. Sensitive tables
   (`worker_registrations`, `audit_logs`, rate limits, and Google connection
   tables) have no client policies or client grants; worker registration and
-  lease RPCs are service-role-only. Staging still has no Edge Function or
-  Edge Function secrets.
+  lease RPCs are service-role-only. Hosted function and secret state is
+  recorded in the deployment evidence below.
 - The Release workflow builds Pages and an APK only; it does not deploy the
   gateway or a Linux worker.
 - Project health reports auth, database, REST, and storage as active/healthy,
@@ -221,10 +221,10 @@ For any other fresh project:
 ### 1. Provision and validate staging
 
 Completed for `omux-staging`: project creation, schema-only baseline clone,
-both worker migrations, empty storage buckets, and read-only catalog/security
-checks. Disposable SQL security checks and local gateway checks are also
-complete. Gateway deployment remains pending a validated immutable artifact
-commit, SMTP, the worker endpoint, and secrets.
+both worker migrations, storage buckets, read-only catalog/security checks,
+disposable SQL security checks, local gateway checks, and deployment of the
+three staging Edge Functions listed below. SMTP, the real worker endpoint,
+worker secrets, and runtime verification remain pending.
 
 Do not repeat the completed migrations. Verify the existing migration history
 before any future additive change.
@@ -320,8 +320,31 @@ The immutable artifact commit is
 `af6d05ddda5678e17a382b41fb69e5165fd5d504`; it contains the validated source
 and generated gateway bundles. Boot-update commit
 `89acb0c0cf0014994ce55661010820c6475b5645` pins both `SRC` URLs in
-`deploy/muxi.boot.ts` to that full artifact SHA. No hosted function has been
-created or updated yet.
+`deploy/muxi.boot.ts` to that full artifact SHA.
+
+Hosted deployment evidence for `omux-staging` only:
+
+- `muxi`: ID `f6e511e0-c638-4483-b5f4-8301aff6fe01`, v1, `ACTIVE`,
+  `verify_jwt=false`; deployed from `deploy/muxi.boot.ts` with the artifact SHA
+  above.
+- `muxi-speech`: ID `976bb26a-cddc-4a43-a126-5e79e05573b6`, v1, `ACTIVE`,
+  `verify_jwt=false`; its source matches the immutable artifact commit.
+- `muxi-jobs`: ID `d5920461-ffcd-40f7-add6-31d0c97dfa77`, v1, `ACTIVE`,
+  `verify_jwt=false`; its source matches the immutable artifact commit. A cron
+  secret and schedule have not been configured.
+
+A real `GET https://quhzyqmykoojgornkkfk.supabase.co/functions/v1/muxi/health`
+request returned `{"ok":true,"service":"muxi"}`. This confirms deployment,
+boot loading, and liveness only; it does not prove protected routes, speech
+audio, scheduled jobs, or worker execution.
+
+The secret listing includes `APP_ORIGIN` and Supabase names including
+`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
+`SUPABASE_PUBLISHABLE_KEYS`, `SUPABASE_SECRET_KEYS`, `SUPABASE_DB_URL`, and
+`SUPABASE_JWKS`. Their values were not read or copied. Some connector update
+calls returned errors even though subsequent listings contain entries, so
+runtime use still needs verification. `MUXI_WORKER_URL`,
+`MUXI_WORKER_SECRET`, and `MUXI_CRON_SECRET` are not listed.
 
 ### 4. Health and recovery monitoring
 
@@ -394,7 +417,10 @@ artifact SHA, worker ID, test command results, audit row IDs, and any failures.
 ## Immediate next user action
 
 Configure SMTP/email delivery in the **omux-staging** Supabase dashboard (or
-authorize a separate test-confirmation path). After that, provide the real
-persistent worker HTTPS URL through the operator channel and provision the
-service-role/worker secrets in the dashboard and worker host secret store. Do
-not paste secrets into this conversation.
+authorize a separate test-confirmation path). In that dashboard, verify that
+the listed service-role secret is the intended staging key, and add the real
+`MUXI_WORKER_URL` and `MUXI_WORKER_SECRET`; add `MUXI_CRON_SECRET` and a schedule
+if scheduled jobs are required. Provide the worker URL through the operator
+channel and use the dashboard/worker host secret store for secrets. Do not
+paste secrets into this conversation. After those changes, run the protected
+Auth, gateway, storage, jobs, and worker runtime checks.
