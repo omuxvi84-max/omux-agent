@@ -20,13 +20,14 @@ async function admin(path: string, method = 'GET', body?: unknown) {
   try { return await res.json(); } catch { return []; }
 }
 const redirectUri = (req: Request) => `${new URL(req.url).origin}/functions/v1/muxi/google-callback`;
-const NATIVE_ORIGINS = [
+const KNOWN_ORIGINS = [
   'https://localhost', 'capacitor://localhost', 'http://localhost',
   'http://localhost:5173', 'http://localhost:4173', 'http://127.0.0.1:5173', 'http://127.0.0.1:4173',
+  'https://omuxvi84-max.github.io', 'https://omux-agent.vercel.app',
 ];
 function allowedOrigins(): Set<string> {
   const configured = env('APP_ORIGIN').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean);
-  return new Set([...configured, ...NATIVE_ORIGINS]);
+  return new Set([...configured, ...KNOWN_ORIGINS]);
 }
 const appOrigin = () => env('APP_ORIGIN').split(',')[0].trim().replace(/\/$/, '');
 function packedOrigin(req: Request): string {

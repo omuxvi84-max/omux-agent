@@ -13,15 +13,16 @@ const VOICES = new Set([
   'en-GB-SoniaNeural', 'en-GB-RyanNeural', 'en-KE-AsiliaNeural', 'en-KE-ChilembaNeural',
 ]);
 const MAX = 600; // the app sends a few sentences at a time
-const NATIVE_ORIGINS = [
+const KNOWN_ORIGINS = [
   'https://localhost', 'capacitor://localhost', 'http://localhost',
   'http://localhost:5173', 'http://localhost:4173', 'http://127.0.0.1:5173', 'http://127.0.0.1:4173',
+  'https://omuxvi84-max.github.io', 'https://omux-agent.vercel.app',
 ];
 const env = (name: string) => Deno.env.get(name) ?? '';
 const originOf = (req: Request) => (req.headers.get('origin') ?? '').trim().replace(/\/$/, '');
 function allowedOrigins(): Set<string> {
   const configured = env('APP_ORIGIN').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean);
-  return new Set([...configured, ...NATIVE_ORIGINS]);
+  return new Set([...configured, ...KNOWN_ORIGINS]);
 }
 function originAllowed(req: Request): boolean {
   const origin = originOf(req);
