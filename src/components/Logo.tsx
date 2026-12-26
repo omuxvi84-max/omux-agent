@@ -1,16 +1,4 @@
-import ghost from '../assets/ghost.jpg';
-
-/** App mark: a cropped view of Muxi's ghost, used at small sizes in headers. */
+/** App mark: a tiny gradient orb, matching the living companion. */
 export default function Logo({ size = 40 }: { size?: number }) {
-  return (
-    <img
-      src={ghost}
-      alt=""
-      width={size}
-      height={size}
-      draggable={false}
-      className="logo-mark"
-      style={{ width: size, height: size }}
-    />
-  );
+  return <span className="logo-mark" style={{ width: size, height: size }} aria-hidden="true" />;
 }

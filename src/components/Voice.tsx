@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, X } from 'lucide-react';
-import LiveAvatar from './LiveAvatar';
+import Orb from './Orb';
 import { LiveSession, type LiveState } from '../lib/live';
 
 type Props = {
@@ -55,7 +55,7 @@ export default function Voice({ language, voice, conversationId, onTurn, onClose
   return (
     <div className="voice" role="dialog" aria-modal="true" aria-label="Voice chat">
       <div className="voice-stage">
-        <LiveAvatar state={error ? 'closed' : state} energy={energy} />
+        <Orb state={error ? 'closed' : state} energy={energy} />
       </div>
       <p className="state" role="status">{shown}</p>
       <div className="captions" ref={words} aria-live="polite">
