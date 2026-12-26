@@ -77,12 +77,12 @@ export default function Composer({ name, busy, think, search, offline, setThink,
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches) { e.preventDefault(); void send(); }
         }} />
       <div className="row">
-        <ModelPicker model={model} setModel={setModel} notify={notify} />
-        <button type="button" className="pill" aria-pressed={think} onClick={() => setThink(!think)}><Brain /> DeepThink</button>
-        <button type="button" className="pill" aria-pressed={search} onClick={() => setSearch(!search)}><Globe /> Search</button>
-        <span className="grow" />
         <button type="button" className="icon" aria-label="Attach files" onClick={() => picker.current?.click()}><Plus /></button>
         <input ref={picker} type="file" hidden multiple accept={FILE_ACCEPT} onChange={(e) => { const picked = [...(e.target.files ?? [])]; e.target.value = ''; void add(picked); }} />
+        <button type="button" className="icon tool" aria-label="DeepThink" title="DeepThink" aria-pressed={think} onClick={() => setThink(!think)}><Brain /></button>
+        <button type="button" className="icon tool" aria-label="Search the web" title="Search" aria-pressed={search} onClick={() => setSearch(!search)}><Globe /></button>
+        <ModelPicker model={model} setModel={setModel} notify={notify} />
+        <span className="grow" />
         {busy ? <button key="stop" type="button" className="send" aria-label="Stop" onClick={onStop}><Square fill="currentColor" size={14} /></button>
           : ready || uploading ? <button key="send" className="send" aria-label="Send" disabled={!ready || offline}><ArrowUp /></button>
             : <button key="talk" type="button" className="send" aria-label="Talk to Muxi" onClick={() => { if (offline) notify('You are offline. Reconnect to talk to Muxi.'); else onVoice(); }}><AudioLines /></button>}
@@ -122,8 +122,8 @@ function ModelPicker({ model, setModel, notify }: { model: ModelChoice | null; s
 
   return (
     <div className="model-picker" ref={box}>
-      <button type="button" className="pill" aria-haspopup="listbox" aria-expanded={open} aria-label="Choose model" onClick={load}>
-        <Cpu /> {label} <ChevronDown />
+      <button type="button" className="pill compact" aria-haspopup="listbox" aria-expanded={open} aria-label="Choose model" onClick={load}>
+        <Cpu /> <span>{label}</span> <ChevronDown />
       </button>
       {open && (
         <div className="model-menu" role="listbox" aria-label="AI models">

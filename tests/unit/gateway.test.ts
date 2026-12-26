@@ -35,7 +35,12 @@ beforeEach(() => {
     if (table === 'memories') return paged([{ content: 'Lives in Lilongwe' }]);
     if (table === 'profiles') return paged([{ display_name: 'Davie' }]);
     if (table === 'agents') return paged([]);
-    if (table === 'tasks') return paged([]);
+    if (table === 'tasks') {
+      if (method === 'POST') return json([{ id: FILE, title: body.title, status: 'queued' }]);
+      if (method === 'PATCH') return json([{ id: FILE, title: body.title ?? 'Buy milk', status: body.status ?? 'queued' }]);
+      if (method === 'DELETE') return json([{ id: FILE, title: 'Buy milk' }]);
+      return paged([{ id: FILE, title: 'Buy milk', status: 'queued' }]);
+    }
     if (table === 'conversations') return method === 'POST' ? json([{ id: CONVO, ...body }]) : paged([{ id: CONVO, agent_id: null }]);
     if (table === 'approvals') { if (method === 'POST') approvals.push(body); return paged(approvals); }
     if (table === 'model_usage') { if (method === 'POST') usage.push(body); return paged(usage); }
@@ -178,6 +183,15 @@ describe('chat', () => {
     expect(out.find((e) => e.type === 'tool')).toMatchObject({ name: 'generate_image', status: 'done' });
     expect(out.at(-1)!.message.metadata.images).toEqual([{ id: FILE, alt: 'draw a baobab', url: 'https://db.test/storage/v1/object/sign/x?token=t' }]);
     expect(out.at(-1)!.message.content).toBe('Here is the picture.');
+  });
+
+  it('updates a task while the turn continues', async () => {
+    replies.groq = (body) => body.messages.at(-1).role === 'tool' ? say('Milk is done.') : sse(
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 't1', function: { name: 'update_task', arguments: `{"id":"${FILE}","status":"completed"}` } }] } }] },
+      '[DONE]');
+    const out = await events(await call('chat', { content: 'Mark buy milk complete' }));
+    expect(out.find((e) => e.type === 'tool')).toMatchObject({ name: 'update_task', status: 'done' });
+    expect(out.at(-1)!.message.content).toBe('Milk is done.');
   });
 
   it('changes theme and mood immediately', async () => {

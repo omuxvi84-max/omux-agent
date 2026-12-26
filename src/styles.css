@@ -128,10 +128,14 @@ th, td { text-align: left; padding: 8px 14px 8px 0; border-bottom: 1px solid var
 .composer .count { font-size: 12px; color: var(--soft); text-align: right; padding-inline: 6px; }
 .composer textarea::placeholder, input::placeholder { color: #aeb1d0; opacity: 1; }
 .files { display: flex; flex-wrap: wrap; gap: 8px; }
-.composer .row { flex-wrap: wrap; }
+.composer .row { flex-wrap: nowrap; gap: 4px; }
+.composer .icon.tool { width: 40px; height: 40px; border: 1px solid rgb(255 255 255 / .2); background: rgb(255 255 255 / .06); }
+.composer .icon.tool[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #1b2150; }
 .pill { min-height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid rgb(255 255 255 / .28); display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 550; white-space: nowrap; }
 .pill .lucide { width: 17px; height: 17px; }
 .pill[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #1b2150; }
+.pill.compact { max-width: 7.8em; min-width: 40px; padding: 0 10px; overflow: hidden; }
+.pill.compact span { overflow: hidden; text-overflow: ellipsis; }
 .send { width: 44px; height: 44px; border-radius: 50%; background: var(--send); display: grid; place-items: center; flex: none; }
 
 /* Drawer */
@@ -288,7 +292,12 @@ hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 0; }
   .composer { width: 100%; max-width: 760px; margin: 0 auto 20px; border-bottom: 1px solid rgb(255 255 255 / .5); border-radius: 26px; }
   .sheet { margin: auto; border-radius: 26px; }
 }
-@media (max-width: 374px) { .composer { padding-inline: 10px; } .composer .row { gap: 4px; } .composer .pill { padding: 0 11px; } .composer .pill .lucide { display: none; } }
+@media (max-width: 374px) {
+  .composer { padding-inline: 10px; }
+  .composer .row { gap: 2px; }
+  .pill.compact span, .pill.compact .lucide:last-child { display: none; }
+  .pill.compact { padding: 0; width: 40px; justify-content: center; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .working { color: var(--soft); background: none; }

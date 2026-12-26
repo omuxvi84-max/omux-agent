@@ -115,10 +115,10 @@ await group('Files, search and memory', async () => {
   const read = await send('What is the wifi password in this file? Password only.');
   check('an attached file is read', read.includes('mvuu-2031'), read.trim());
   await page.click('[aria-label="New chat"]');
-  await page.click('button:has-text("Search")');
+  await page.click('[aria-label="Search the web"]');
   await send('What is the population of Lilongwe? One sentence with a citation.');
   check('search shows sources', await page.locator('.sources').count(), (await page.locator('.assistant').last().innerText()).slice(0, 160));
-  await page.click('button[aria-pressed=true]:has-text("Search")');
+  await page.click('[aria-label="Search the web"][aria-pressed=true]');
   await page.click('[aria-label="New chat"]');
   await send('Remember that my sister is called Tadala.');
   await page.getByRole('button', { name: 'Remember', exact: true }).click({ timeout: 10_000 });
