@@ -49,7 +49,15 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
   const strength = useMemo(() => passwordStrength(password), [password]);
 
-  if (session === undefined) return <div className="auth"><Logo size={52} /></div>;
+  if (session === undefined) {
+    return (
+      <div className="splash" role="status" aria-label="Starting Muxi">
+        <div className="splash-mark"><Logo size={72} /></div>
+        <h1>Muxi</h1>
+        <p>Your personal AI assistant</p>
+      </div>
+    );
+  }
   if (session && mode !== 'reset') return <div key={session.user?.id ?? 'in'} className="contents">{children}</div>;
 
   const go = (next: Mode) => { setMode(next); setNote(null); setPassword(''); setConfirm(''); setShow(false); };
