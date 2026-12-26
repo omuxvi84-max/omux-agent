@@ -287,16 +287,23 @@ export async function removeFile(file: StoredFile) {
   ok(await supabase.from('stored_files').delete().eq('id', file.id).select());
 }
 
+let prefsWrite: Promise<void> = Promise.resolve();
+
 export async function savePrefs(patch: Prefs) {
-  const id = await userId();
-  // Merge with what is stored so settings changed on another device survive.
-  const { data, error } = await supabase.from('preferences').select('tools').eq('user_id', id).maybeSingle();
-  if (error) throw new Error(error.message);
-  const stored = data?.tools && typeof data.tools === 'object' && !Array.isArray(data.tools) ? data.tools : {};
-  const appearance = patch.appearance
-    ? { ...(stored.appearance && typeof stored.appearance === 'object' ? stored.appearance : {}), ...patch.appearance }
-    : stored.appearance;
-  ok(await supabase.from('preferences').upsert({ user_id: id, tools: { ...stored, ...patch, ...(patch.appearance ? { appearance } : {}) } }).select());
+  const write = async () => {
+    const id = await userId();
+    // Read-then-write in a queue so a mood tap cannot clobber a theme tap.
+    const { data, error } = await supabase.from('preferences').select('tools').eq('user_id', id).maybeSingle();
+    if (error) throw new Error(error.message);
+    const stored = data?.tools && typeof data.tools === 'object' && !Array.isArray(data.tools) ? data.tools : {};
+    const appearance = patch.appearance
+      ? { ...(stored.appearance && typeof stored.appearance === 'object' ? stored.appearance : {}), ...patch.appearance }
+      : stored.appearance;
+    ok(await supabase.from('preferences').upsert({ user_id: id, tools: { ...stored, ...patch, ...(patch.appearance ? { appearance } : {}) } }).select());
+  };
+  const queued = prefsWrite.then(write, write);
+  prefsWrite = queued.then(() => undefined, () => undefined);
+  return queued;
 }
 
 /** Stores one spoken exchange. Returns the conversation it went into. */

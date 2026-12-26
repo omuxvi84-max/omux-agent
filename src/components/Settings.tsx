@@ -82,7 +82,7 @@ function Hub({ onPage, email, onClose }: Common & { onPage: (p: SettingsPage) =>
   useEffect(() => { void getProfile().then(setProfile).catch(() => {}).finally(() => setLoaded(true)); }, []);
   return (
     <div className="settings-hub">
-      <p className="note">Account, look and feel, library and connections. AI models live in the chat bar.</p>
+      <p className="note">Look and feel, your library and connections. Models stay in the chat bar.</p>
       {!loaded ? <SkelAccount /> : <div className="settings-account">
         <div className="avatar">{profile?.avatar_url ? <img src={profile.avatar_url} alt="" /> : <User />}</div>
         <div>
@@ -603,7 +603,7 @@ function FilesPage({ notify }: Common) {
 /* ---------- Shell ---------- */
 
 const TITLES: Record<SettingsPage, string> = {
-  hub: 'Account', profile: 'Profile', voice: 'Voice', personality: 'Personality', appearance: 'Appearance',
+  hub: 'Settings', profile: 'Profile', voice: 'Voice', personality: 'Personality', appearance: 'Appearance',
   integrations: 'Integrations', about: 'About', privacy: 'Privacy', support: 'Support & Services',
   memory: 'Memory', tasks: 'Tasks', jobs: 'Jobs', files: 'Files',
 };
@@ -631,7 +631,7 @@ export default function Settings(props: Props) {
     <div className="settings-page" role="dialog" aria-modal="true" aria-label={TITLES[page]}>
       <header>
         {page === 'hub'
-          ? <h1>Account</h1>
+          ? <h1>Settings</h1>
           : <button className="icon" aria-label="Back to settings" onClick={() => onPage('hub')}><ArrowLeft /></button>}
         {page !== 'hub' && <h1>{TITLES[page]}</h1>}
         <button className="icon" aria-label="Close settings" onClick={() => onClose()}><X /></button>

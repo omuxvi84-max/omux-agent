@@ -138,6 +138,8 @@ describe('chat', () => {
     expect(llm[0].messages[0].content).toContain('Mood: steady');
     expect(llm[0].messages[0].content).toContain('generate_image');
     expect(llm[0].messages[0].content).toContain('set_style');
+    expect(llm[0].messages[0].content).toContain('Settings');
+    expect(llm[0].messages[0].content).not.toContain('There is no Settings screen');
   });
 
   it('sends the newest 40 messages in reading order, not the oldest', async () => {

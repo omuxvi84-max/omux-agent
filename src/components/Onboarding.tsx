@@ -7,7 +7,7 @@ import Mascot from './Mascot';
 
 const STEPS = [
   { title: 'Meet Muxi', body: 'A personal AI assistant that thinks ahead, decides for you, remembers what you approve, searches the web, reads your files and talks with you by voice.' },
-  { title: 'Make it yours', body: 'Choose how Muxi speaks to you. You can change this any time from Account in the menu.' },
+  { title: 'Make it yours', body: 'Choose how Muxi speaks to you. You can change this any time from Settings at the top right.' },
   { title: 'You are in control', body: 'Your chats, files and memories belong to you. Export or delete them whenever you like.' },
 ];
 
