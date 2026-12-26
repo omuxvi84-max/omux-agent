@@ -12,6 +12,63 @@ const TYPES: Record<string, string> = {
 export const FILE_ACCEPT = [...Object.keys(TYPES).map((e) => `.${e}`), ...new Set(Object.values(TYPES))].join(',');
 
 const timezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+const MODELS_STORE = 'muxi.models.v1';
+const MODELS_FRESH_MS = 120_000;
+const MODELS_STALE_MS = 1_800_000;
+
+type ModelsCache = { at: number; providers: ModelProvider[] };
+let modelsMem: ModelsCache | null = null;
+let modelsWait: Promise<ModelProvider[]> | null = null;
+
+function asProviders(raw: unknown): ModelProvider[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const list = (raw as { providers?: unknown }).providers;
+  if (!Array.isArray(list)) return [];
+  return list.filter((p): p is ModelProvider => Boolean(
+    p && typeof p === 'object' && typeof (p as ModelProvider).id === 'string'
+    && typeof (p as ModelProvider).label === 'string' && Array.isArray((p as ModelProvider).models),
+  ));
+}
+
+function readModelsCache(): ModelsCache | null {
+  if (modelsMem) return modelsMem;
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(MODELS_STORE) ?? '') as ModelsCache;
+    const providers = asProviders(parsed);
+    if (!providers.length || !Number.isFinite(parsed.at)) return null;
+    modelsMem = { at: parsed.at, providers };
+    return modelsMem;
+  } catch { return null; }
+}
+
+function writeModelsCache(providers: ModelProvider[]) {
+  modelsMem = { at: Date.now(), providers };
+  try { sessionStorage.setItem(MODELS_STORE, JSON.stringify(modelsMem)); } catch { /* private mode */ }
+}
+
+export function peekModels(): ModelProvider[] {
+  return readModelsCache()?.providers ?? [];
+}
+
+let sessionCache: { token: string; user: string; until: number } | null = null;
+supabase.auth.onAuthStateChange((_event, session) => {
+  if (!session?.access_token || !session.user?.id) {
+    sessionCache = null;
+    modelsMem = null;
+    modelsWait = null;
+    try { sessionStorage.removeItem(MODELS_STORE); } catch { /* private mode */ }
+    return;
+  }
+  sessionCache = { token: session.access_token, user: session.user.id, until: (session.expires_at ?? 0) * 1000 };
+});
+
+async function session(): Promise<{ token: string; user: string }> {
+  if (sessionCache && sessionCache.until > Date.now() + 15_000) return sessionCache;
+  const { data } = await supabase.auth.getSession();
+  if (!data.session?.access_token || !data.session.user?.id) throw new Error('Please sign in again.');
+  sessionCache = { token: data.session.access_token, user: data.session.user.id, until: (data.session.expires_at ?? 0) * 1000 };
+  return sessionCache;
+}
 
 /** Unwraps a Supabase result, turning its error into an exception. */
 export function ok<T>({ data, error }: { data: T; error: { message: string } | null }): NonNullable<T> {
@@ -20,22 +77,23 @@ export function ok<T>({ data, error }: { data: T; error: { message: string } | n
 }
 
 export async function userId(): Promise<string> {
-  const { data } = await supabase.auth.getSession();
-  if (!data.session) throw new Error('Please sign in again.');
-  return data.session.user.id;
+  return (await session()).user;
 }
 
 async function gateway(path: string, method: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
-  const { data } = await supabase.auth.getSession();
-  if (!data.session) throw new Error('Please sign in again.');
+  const { token } = await session();
+  const timed = signal ?? (method === 'GET' || method === 'DELETE' ? AbortSignal.timeout(15_000) : undefined);
   let res: Response;
   try {
     res = await fetch(`${GATEWAY_URL}/${path}`, {
-      method, signal, body: body === undefined ? undefined : JSON.stringify(body),
-      headers: { Authorization: `Bearer ${data.session.access_token}`, apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+      method, signal: timed, body: body === undefined ? undefined : JSON.stringify(body),
+      headers: {
+        Authorization: `Bearer ${token}`, apikey: SUPABASE_ANON_KEY,
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
     });
   } catch (e) {
-    if (signal?.aborted) throw e;
+    if (timed?.aborted && signal?.aborted) throw e;
     throw new Error('Muxi could not be reached. Check your connection and try again.');
   }
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Something went wrong. Please try again.');
@@ -73,8 +131,23 @@ export type ChatRequest = {
   model?: { provider: string; id: string } | null;
 };
 
-export async function listModels() {
-  return (await (await gateway('models', 'GET')).json()) as { providers: ModelProvider[] };
+export async function listModels(): Promise<{ providers: ModelProvider[] }> {
+  const cached = readModelsCache();
+  const now = Date.now();
+  if (cached && now - cached.at < MODELS_FRESH_MS) return { providers: cached.providers };
+  if (!modelsWait) {
+    modelsWait = gateway('models', 'GET').then(async (res) => {
+      const providers = asProviders(await res.json());
+      if (providers.length) writeModelsCache(providers);
+      return providers;
+    }).finally(() => { modelsWait = null; });
+  }
+  if (cached && now - cached.at < MODELS_STALE_MS) return { providers: cached.providers };
+  return { providers: await modelsWait };
+}
+
+export function prefetchModels() {
+  void listModels().catch(() => {});
 }
 
 export async function streamChat(request: ChatRequest, onEvent: (e: ChatEvent) => void, signal: AbortSignal) {

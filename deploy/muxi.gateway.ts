@@ -191,6 +191,7 @@ function corsHeaders(req: Request): Record<string, string> {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'X-Frame-Options': 'DENY',
+    'Permissions-Policy': 'camera=(), geolocation=(), payment=(), usb=()',
   };
   const origin = originOf(req);
   if (origin && allowedOrigins().has(origin)) headers['Access-Control-Allow-Origin'] = origin;
@@ -417,8 +418,8 @@ const ASKS_FOR_GOOGLE = /\b(gmail|calendar|drive|sheets|google)\b/i;
 class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
-const reply = (req: Request, body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders(req), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+const reply = (req: Request, body: unknown, status = 200, extra: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders(req), 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...extra } });
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
 
 // Logs must never contain tokens, email addresses or message contents.
@@ -481,17 +482,25 @@ async function limit(ctx: Ctx, bucket: string, max: number) {
 
 /* ---------- Model selection: only use models the key can actually reach ---------- */
 
-const listCache = new Map<string, { at: number; ids: string[] }>();
+const FRESH_MS = 120_000;
+const STALE_MS = 1_800_000;
+const listCache = new Map<string, { at: number; ids: string[]; inflight?: Promise<string[]> }>();
+/** Fresh hits return at once. Stale hits return at once and refresh in the background. */
 async function cached(name: string, load: () => Promise<string[]>): Promise<string[]> {
+  const now = Date.now();
   const hit = listCache.get(name);
-  if (hit && Date.now() - hit.at < 600_000) return hit.ids;
-  try {
-    const ids = await load();
+  if (hit && now - hit.at < FRESH_MS) return hit.ids;
+  if (hit?.inflight) return hit.ids.length && now - hit.at < STALE_MS ? hit.ids : hit.inflight;
+  const inflight = load().then((ids) => {
     listCache.set(name, { at: Date.now(), ids });
     return ids;
-  } catch {
-    return [];
+  }).catch(() => hit?.ids ?? []);
+  if (hit && hit.ids.length && now - hit.at < STALE_MS) {
+    listCache.set(name, { ...hit, inflight });
+    return hit.ids;
   }
+  listCache.set(name, { at: hit?.at ?? 0, ids: hit?.ids ?? [], inflight });
+  return inflight;
 }
 function opencodeChatFree(id: string): boolean {
   const name = id.replace(/^opencode\//, '');
@@ -500,7 +509,7 @@ function opencodeChatFree(id: string): boolean {
 }
 const listModels = (p: Provider) => cached(p, async () => {
   const res = await fetch(`${PROVIDERS[p].base}/models`, {
-    headers: { Authorization: `Bearer ${env(PROVIDERS[p].key)}` }, signal: AbortSignal.timeout(8000),
+    headers: { Authorization: `Bearer ${env(PROVIDERS[p].key)}` }, signal: AbortSignal.timeout(4000),
   });
   if (!res.ok) throw new Error(String(res.status));
   const body = await res.json();
@@ -566,7 +575,7 @@ async function probeModel(p: Provider, id: string): Promise<boolean> {
       method: 'POST',
       headers: { Authorization: `Bearer ${env(PROVIDERS[p].key)}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: id, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1, stream: false }),
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(2500),
     });
     if (res.ok || res.status === 429) return true;
     return false;
@@ -575,18 +584,14 @@ async function probeModel(p: Provider, id: string): Promise<boolean> {
   }
 }
 
-/** Catalog plus a live ping. Cached so Settings and routing share one check. */
+/** Ping only the models we actually route to. Catalog filling waits until none of those answer. */
 const workingIds = (p: Provider) => cached(`work:${p}`, async () => {
-  const catalog = (await listModels(p)).filter(isChatModel);
-  const preferred = [...new Set([...PROVIDERS[p].core, ...PROVIDERS[p].think])];
-  const candidates = [...new Set([
-    ...preferred.filter((id) => !catalog.length || catalog.includes(id)),
-    ...catalog,
-  ])].slice(0, 40);
-  if (!candidates.length) return [];
-  const flags = await pool(candidates, 4, (id) => probeModel(p, id));
-  const live = candidates.filter((_, i) => flags[i]);
-  return live.length ? live : catalog;
+  const preferred = [...new Set([...PROVIDERS[p].core, ...PROVIDERS[p].think])].filter(isChatModel);
+  if (!preferred.length) return [];
+  const flags = await pool(preferred, 6, (id) => probeModel(p, id));
+  const live = preferred.filter((_, i) => flags[i]);
+  if (live.length) return live;
+  return (await listModels(p)).filter(isChatModel).slice(0, 12);
 });
 
 /* ---------- Streaming ---------- */
@@ -697,12 +702,12 @@ async function generate(messages: Json[], tools: Json[], think: boolean, only: P
     if (!env(PROVIDERS[provider].key)) continue;
     const probed = listCache.get(`work:${provider}`);
     const listed = listCache.get(provider);
-    const available = probed && Date.now() - probed.at < 600_000
-      ? probed.ids
-      : listed && Date.now() - listed.at < 600_000
-        ? listed.ids.filter(isChatModel)
+    const stillGood = (entry?: { at: number }) => Boolean(entry && Date.now() - entry.at < STALE_MS);
+    const available = stillGood(probed) ? probed!.ids
+      : stillGood(listed) ? listed!.ids.filter(isChatModel)
         : (think ? PROVIDERS[provider].think : PROVIDERS[provider].core);
-    if (!listed || Date.now() - listed.at >= 600_000) void listModels(provider);
+    if (!listed || Date.now() - listed.at >= FRESH_MS) void listModels(provider);
+    if (!probed || Date.now() - probed.at >= FRESH_MS) void workingIds(provider);
     const models = [...new Set([
       ...choose(think ? PROVIDERS[provider].think : PROVIDERS[provider].core, available),
       ...available,
@@ -1515,7 +1520,7 @@ async function models(req: Request, ctx: Ctx): Promise<Response> {
       })),
     };
   }));
-  return reply(req, { providers });
+  return reply(req, { providers }, 200, { 'Cache-Control': 'private, max-age=30' });
 }
 
 async function audit(ctx: Ctx, action: string, details: Json = {}) {

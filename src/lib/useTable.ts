@@ -30,12 +30,17 @@ export function useTable<T>(table: string, query: () => Query): { rows: T[]; loa
   }, [table]);
   useEffect(() => {
     let timer = 0;
+    let primed = false;
     const soon = () => { clearTimeout(timer); timer = window.setTimeout(() => void reload(), 150); };
     void reload();
     const channel = supabase.channel(`table-${table}-${uid()}`)
       .on('postgres_changes', { event: '*', schema: 'public', table }, soon)
-      // Catches up on anything missed while the phone was asleep or offline.
-      .subscribe((status) => { if (status === 'SUBSCRIBED') soon(); });
+      // Skip the first SUBSCRIBED: reload() is already in flight.
+      .subscribe((status) => {
+        if (status !== 'SUBSCRIBED') return;
+        if (!primed) { primed = true; return; }
+        soon();
+      });
     return () => { clearTimeout(timer); void supabase.removeChannel(channel); };
   }, [reload, table]);
   return { rows, loaded, reload };

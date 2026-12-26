@@ -149,8 +149,8 @@ function MessageItem({ message: m, last, status, reading, onRetry, onSpeak }: Pr
       {(m.metadata?.tools ?? []).filter((t) => t.status !== 'awaiting_approval').map((t, i) => <p className="tool" key={i}>{t.status === 'failed' ? `Could not finish: ${t.summary}` : t.summary}</p>)}
       {m.content && (
         // Remote images are not rendered: a random URL could leak what is in the chat.
-        <Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']} components={{
-          a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
+        <Markdown remarkPlugins={[remarkGfm]} disallowedElements={['img']} urlTransform={(url) => (/^https?:\/\//i.test(url) ? url : '')} components={{
+          a: ({ href, children }) => (/^https?:\/\//i.test(href ?? '') ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> : <span>{children}</span>),
           table: ({ children }) => <div className="scroll"><table>{children}</table></div>,
           pre: ({ children }) => {
             const child = Array.isArray(children) ? children[0] : children;
