@@ -153,7 +153,7 @@ describe('edge function controls', () => {
   it('connects every client gateway call to a muxi route', () => {
     const calls = [...clientApi.matchAll(/gateway\('([^']+)', '([A-Z]+)'/g)];
     expect(calls.map(([, path, method]) => `${method} ${path}`)).toEqual([
-      'GET models', 'POST jobs-tick', 'POST chat', 'GET google-status', 'GET google-start', 'DELETE google',
+      'GET models', 'GET tools', 'POST jobs-tick', 'POST chat', 'GET google-status', 'GET google-start', 'DELETE google',
       'POST live', 'DELETE account', 'GET export',
     ]);
     for (const [, path, method] of calls) {
@@ -162,7 +162,7 @@ describe('edge function controls', () => {
   });
 
   it('runs every tool the model is allowed to call', () => {
-    for (const name of ['web_search', 'youtube_search', 'threat_lookup', 'read_url', 'generate_image', 'set_style', 'propose_memory', 'create_task', 'list_tasks', 'update_task', 'delete_task', 'create_job', 'list_jobs', 'update_job', 'delete_job', 'list_memories', 'update_memory', 'forget_memory', 'list_files', 'list_chats', 'rename_chat', 'google_calendar', 'google_gmail', 'google_drive', 'google_sheets']) {
+    for (const name of ['web_search', 'youtube_search', 'threat_lookup', 'read_url', 'generate_image', 'set_style', 'propose_memory', 'create_task', 'list_tasks', 'update_task', 'delete_task', 'create_job', 'list_jobs', 'update_job', 'delete_job', 'list_memories', 'update_memory', 'forget_memory', 'list_files', 'list_chats', 'rename_chat', 'google_calendar', 'google_gmail', 'google_drive', 'google_sheets', 'list_tools', 'list_agents']) {
       expect(gateway).toContain(`name === '${name}'`);
     }
   });
