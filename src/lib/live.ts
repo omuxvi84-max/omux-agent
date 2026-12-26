@@ -193,17 +193,22 @@ export class LiveSession {
     if (this.ended) return;
     const socket = new WebSocket(`${ENDPOINT}?access_token=${encodeURIComponent(token)}`);
     this.socket = socket;
+    const giveUp = setTimeout(() => { if (socket.readyState !== WebSocket.OPEN) socket.close(); }, 8_000);
     // The configuration is locked inside the token; the first frame only has to name the model.
-    socket.onopen = () => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ setup: { model: `models/${model}` } })); };
+    socket.onopen = () => {
+      clearTimeout(giveUp);
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ setup: { model: `models/${model}` } }));
+    };
     // Frames arrive as Blobs. Chain them so audio never plays out of order.
     let chain = Promise.resolve();
     socket.onmessage = (e) => {
       chain = chain.then(async () => {
         const text = typeof e.data === 'string' ? e.data : await (e.data as Blob).text();
-        if (socket === this.socket && !this.ended && text.trim()) this.receive(JSON.parse(text));
+        if (socket !== this.socket || this.ended || !text.trim()) return;
+        try { this.receive(JSON.parse(text)); } catch { /* ignore a torn frame */ }
       }).catch(() => {});
     };
-    socket.onclose = () => { if (socket === this.socket && !this.ended) void this.reconnect(); };
+    socket.onclose = () => { clearTimeout(giveUp); if (socket === this.socket && !this.ended) void this.reconnect(); };
   }
 
   private async reconnect() {

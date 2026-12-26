@@ -132,7 +132,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
         {mode !== 'reset' && (
           <label className="field" htmlFor="auth-email">Email
-            <span className="input-wrap"><Mail /><input id="auth-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required /></span>
+            <span className="input-wrap"><Mail /><input id="auth-email" type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="username" maxLength={254} placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required /></span>
           </label>
         )}
 

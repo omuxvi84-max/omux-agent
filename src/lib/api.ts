@@ -80,9 +80,13 @@ export async function userId(): Promise<string> {
   return (await session()).user;
 }
 
+export async function accessToken(): Promise<string> {
+  return (await session()).token;
+}
+
 async function gateway(path: string, method: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   const { token } = await session();
-  const timed = signal ?? (method === 'GET' || method === 'DELETE' ? AbortSignal.timeout(15_000) : undefined);
+  const timed = signal ?? (path === 'chat' ? undefined : AbortSignal.timeout(path === 'live' ? 20_000 : 15_000));
   let res: Response;
   try {
     res = await fetch(`${GATEWAY_URL}/${path}`, {

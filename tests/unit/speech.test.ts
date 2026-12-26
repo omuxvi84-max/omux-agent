@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const device = vi.hoisted(() => ({ speak: vi.fn(async (_: { text: string }) => {}), stop: vi.fn(async () => {}) }));
 vi.mock('@capacitor-community/text-to-speech', () => ({ TextToSpeech: device }));
-vi.mock('../../src/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { access_token: 't' } } }) } } }));
+vi.mock('../../src/lib/api', () => ({ accessToken: async () => 't' }));
 const { pieces, readAloud, spoken, voiced } = await import('../../src/lib/speech');
 
 describe('spoken', () => {

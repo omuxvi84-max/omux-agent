@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as Native } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { ArrowDown, Bell, LogOut, MessageCirclePlus, MoreHorizontal, Pencil, Pin, PinOff, Search, Trash2, User } from 'lucide-react';
@@ -6,11 +6,13 @@ import Composer from './components/Composer';
 import Logo from './components/Logo';
 import Mascot from './components/Mascot';
 import MessageItem from './components/MessageItem';
-import Notifications from './components/Notifications';
 import Onboarding from './components/Onboarding';
-import Settings, { type SettingsPage } from './components/Settings';
+import type { SettingsPage } from './components/Settings';
 import { SkelChats, SkelMessages } from './components/Skeleton';
-import Voice from './components/Voice';
+
+const Settings = lazy(() => import('./components/Settings'));
+const Notifications = lazy(() => import('./components/Notifications'));
+const Voice = lazy(() => import('./components/Voice'));
 import { getProfile, ok, prefetchModels, savePrefs } from './lib/api';
 import { readAloud, spoken } from './lib/speech';
 import { supabase } from './lib/supabase';
@@ -102,9 +104,15 @@ export default function App() {
   const [profileLoaded, setProfileLoaded] = useState(false);
   useEffect(() => {
     prefetchModels();
+    const warm = window.setTimeout(() => {
+      void import('./components/Settings');
+      void import('./components/Voice');
+      void import('./components/Notifications');
+    }, 1200);
     void supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user.email ?? ''));
     void getProfile().then((p) => setProfile(p ? { display_name: p.display_name, onboarded_at: p.onboarded_at, locale: p.locale } : null))
       .catch(() => setProfile(null)).finally(() => setProfileLoaded(true));
+    return () => clearTimeout(warm);
   }, []);
   useEffect(() => {
     const locale = (profile?.locale || Intl.DateTimeFormat().resolvedOptions().locale || 'en').slice(0, 16);
@@ -323,15 +331,17 @@ export default function App() {
           onSend={(text, files) => { hush(); pinned.current = true; return chat.send(text, files, { think, search, agentId: null, model: prefs.model ?? null }); }} />
       </main>
 
-      {settings && <Settings page={settings} onPage={setSettings} onClose={() => setSettings(null)} {...{ notify, prefs, setPrefs, email }}
-        onChatsCleared={() => { chat.stop(); open(null); void conversations.reload(); }} />}
-      {notifs && <Notifications onClose={() => setNotifs(false)} notify={notify} onSelect={(n) => {
-        setNotifs(false);
-        const id = n.data?.conversation_id;
-        if (typeof id === 'string' && id) open(id);
-      }} />}
-      {voice && <Voice language={prefs.voiceLanguage ?? 'en'} voice={prefs.voice ?? 'Aoede'} conversationId={chat.conversationId}
-        onTurn={(user, muxi) => chat.addSpoken(user, muxi, null)} onClose={() => setVoice(false)} />}
+      <Suspense fallback={null}>
+        {settings && <Settings page={settings} onPage={setSettings} onClose={() => setSettings(null)} {...{ notify, prefs, setPrefs, email }}
+          onChatsCleared={() => { chat.stop(); open(null); void conversations.reload(); }} />}
+        {notifs && <Notifications onClose={() => setNotifs(false)} notify={notify} onSelect={(n) => {
+          setNotifs(false);
+          const id = n.data?.conversation_id;
+          if (typeof id === 'string' && id) open(id);
+        }} />}
+        {voice && <Voice language={prefs.voiceLanguage ?? 'en'} voice={prefs.voice ?? 'Aoede'} conversationId={chat.conversationId}
+          onTurn={(user, muxi) => chat.addSpoken(user, muxi, null)} onClose={() => setVoice(false)} />}
+      </Suspense>
       {toast ? <div className="toast" role="status"><p>{toast}</p></div> : null}
     </div>
   );
