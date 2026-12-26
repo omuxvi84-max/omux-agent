@@ -495,7 +495,7 @@ async function createWorkerApproval(ctx: Ctx, tool: string, args: Json, summary:
     const rows = await response.json().catch(() => null);
     if (!response.ok || !Array.isArray(rows) || rows[0]?.id !== id) throw new Error('Worker approval could not be created');
     if (signal?.aborted) throw new Error('Approval request was cancelled');
-    void audit(ctx, 'worker.approval_requested', { tool, risk, approval_id: id });
+    await audit(ctx, 'worker.approval_requested', { tool, risk, approval_id: id });
     return { id };
   } catch (error) {
     await cleanup();
@@ -1805,11 +1805,21 @@ async function models(req: Request, ctx: Ctx): Promise<Response> {
 async function audit(ctx: Ctx, action: string, details: Json = {}) {
   const service = env('SUPABASE_SERVICE_ROLE_KEY');
   if (!service) return;
+  const metadata = details && typeof details === 'object' && !Array.isArray(details) ? details as Record<string, unknown> : {};
+  const resourceType = action.startsWith('worker.approval') ? 'approval'
+    : action.startsWith('tool.') ? 'tool'
+      : action.startsWith('data.') ? 'export'
+        : action.startsWith('account.') ? 'account' : 'muxi';
+  const approvalId = typeof metadata.approval_id === 'string' && /^[0-9a-f-]{36}$/i.test(metadata.approval_id) ? metadata.approval_id : null;
   try {
     const res = await fetch(`${env('SUPABASE_URL')}/rest/v1/audit_logs`, {
       method: 'POST',
       headers: { apikey: service, Authorization: `Bearer ${service}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-      body: JSON.stringify({ action, details }),
+      body: JSON.stringify({
+        actor_user_id: action !== 'account.deleted' && /^[0-9a-f-]{36}$/i.test(ctx.userId) ? ctx.userId : null,
+        action, resource_type: resourceType, resource_id: resourceType === 'approval' ? approvalId : null,
+        details: metadata,
+      }),
     });
     if (!res.ok) log('warn', 'audit_write_failed', String(res.status));
   } catch { /* audit failures must not break user requests */ }

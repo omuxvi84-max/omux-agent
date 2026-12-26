@@ -247,8 +247,9 @@ export class BrowserWorker {
         return { sessionId: id, uploaded: true };
       }
       if (action === 'authenticate') {
-        if (!secret || typeof args.selector !== 'string' || typeof args.submit !== 'string' || !args.submit) {
-          throw new Error('An encrypted credential, username selector and submit selector are required');
+        if (!secret || typeof args.selector !== 'string' || typeof args.submit !== 'string' || !args.submit
+          || typeof args.successSelector !== 'string' || !args.successSelector) {
+          throw new Error('An encrypted credential, username, submit and explicit success selectors are required');
         }
         let username = typeof args.username === 'string' ? args.username : '';
         let password = secret;
@@ -263,12 +264,16 @@ export class BrowserWorker {
         await page.fill(args.selector, username);
         const passwordSelector = typeof args.passwordSelector === 'string' ? args.passwordSelector : 'input[type="password"]';
         await page.fill(passwordSelector, password);
+        const successSelector = args.successSelector as string;
         const navigation = page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 10_000 }).catch(() => null);
         await page.click(args.submit);
         await navigation;
         await page.waitForLoadState('domcontentloaded').catch(() => {});
         const remainingPasswordFields = await page.locator('input[type="password"]').count();
         if (remainingPasswordFields > 0) throw new Error('Authentication could not be verified; the login form is still present');
+        // Navigation alone is not proof that credentials were accepted. The
+        // required selector must explicitly confirm the post-login state.
+        await page.locator(successSelector).waitFor({ state: 'visible', timeout: 10_000 });
         return { sessionId: id, authenticated: true, verified: true, url: page.url(), credentialsReturned: false };
       }
       throw new Error('Unsupported browser action');

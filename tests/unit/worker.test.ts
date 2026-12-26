@@ -79,6 +79,14 @@ describe('workspace and approvals', () => {
     await engine.close();
   });
 
+  it('does not advertise disabled code execution as ready', async () => {
+    const engine = new WorkerEngine({ workspaceRoot: await temp(), allowCode: false });
+    const health = await engine.health() as { sandbox: { python: boolean; node: boolean } };
+    expect(health.sandbox.python).toBe(false);
+    expect(health.sandbox.node).toBe(false);
+    await engine.close();
+  });
+
   it('does not execute a disabled shell even with an approval', async () => {
     const engine = new WorkerEngine({ workspaceRoot: await temp(), approvals: repository(), allowShell: false });
     const result = await engine.execute({ principal: USER, tool: 'worker_shell', args: { command: 'echo no' }, approval: approved });

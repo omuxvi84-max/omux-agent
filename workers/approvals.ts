@@ -18,7 +18,7 @@ export interface ApprovalRepository {
   claim?(workerId: string): Promise<ApprovedRequest[]>;
   /** Extend a live lease; false means this worker no longer owns it. */
   renew?(id: string, workerId: string): Promise<boolean>;
-  complete(id: string, result: { ok: boolean; error?: string; result?: unknown }, workerId?: string): Promise<void>;
+  complete(id: string, result: { ok: boolean; error?: string; result?: unknown; tool?: string; principal?: string; status?: string }, workerId?: string): Promise<void>;
 }
 
 const live = (value: unknown): boolean => typeof value === 'string' && Number.isFinite(Date.parse(value)) && Date.parse(value) > Date.now();
@@ -76,7 +76,7 @@ export class SupabaseApprovalRepository implements ApprovalRepository {
     return await response.json() === true;
   }
 
-  async complete(id: string, result: { ok: boolean; error?: string; result?: unknown }, workerId = this.workerId): Promise<void> {
+  async complete(id: string, result: { ok: boolean; error?: string; result?: unknown; tool?: string; principal?: string; status?: string }, workerId = this.workerId): Promise<void> {
     const lease = encodeURIComponent(new Date().toISOString());
     const response = await this.fetch(`${this.options.url}/rest/v1/approvals?id=eq.${encodeURIComponent(id)}&status=eq.approved&worker_claimed_by=eq.${encodeURIComponent(workerId)}&worker_lease_until=gt.${lease}`, {
       method: 'PATCH', headers: { ...this.headers(), Prefer: 'return=representation' },
@@ -89,13 +89,19 @@ export class SupabaseApprovalRepository implements ApprovalRepository {
     const rows = await response.json().catch(() => null);
     if (!response.ok || !Array.isArray(rows) || rows.length !== 1) throw new Error('Approval completion did not match the worker lease');
     const execution = result as { tool?: string; principal?: string; status?: string };
-    await this.fetch(`${this.options.url}/rest/v1/audit_logs`, {
-      method: 'POST',
-      headers: { ...this.headers(), Prefer: 'return=minimal' },
-      body: JSON.stringify({
-        action: result.ok ? 'worker.execution.completed' : 'worker.execution.failed',
-        details: { approval_id: id, tool: execution.tool ?? '', principal: execution.principal ?? '', status: execution.status ?? (result.ok ? 'completed' : 'failed') },
-      }),
-    }).catch(() => {});
+    const actor = execution.principal && /^[0-9a-f-]{36}$/i.test(execution.principal) ? execution.principal : null;
+    try {
+      const auditResponse = await this.fetch(`${this.options.url}/rest/v1/audit_logs`, {
+        method: 'POST',
+        headers: { ...this.headers(), Prefer: 'return=minimal' },
+        body: JSON.stringify({
+          actor_user_id: actor,
+          action: result.ok ? 'worker.execution.completed' : 'worker.execution.failed',
+          resource_type: 'execution', resource_id: id,
+          details: { approval_id: id, tool: execution.tool ?? '', status: execution.status ?? (result.ok ? 'completed' : 'failed') },
+        }),
+      });
+      if (!auditResponse.ok) console.warn('Worker audit write failed', auditResponse.status);
+    } catch { /* Audit is best-effort and must not change execution outcome. */ }
   }
 }

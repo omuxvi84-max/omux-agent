@@ -1,3 +1,12 @@
+/** Stable, restart-safe identity shared by registration and approval leases. */
+export function configuredWorkerId(raw: string | undefined): string {
+  const id = (raw ?? '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) {
+    throw new Error('MUXI_WORKER_ID must contain only letters, numbers, underscores or hyphens (maximum 80 characters)');
+  }
+  return id;
+}
+
 export type WorkerRegistration = {
   id: string;
   principal: string;

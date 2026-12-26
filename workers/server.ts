@@ -1,12 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import path from 'node:path';
 import { SupabaseApprovalRepository, type ApprovalRepository } from './approvals';
 import { CredentialVault } from './credentials';
 import { WorkerEngine } from './engine';
 import { McpWorker, parseMcpConfigs } from './mcp';
-import { MemoryWorkerRegistry, SupabaseWorkerRegistry, type WorkerRegistry } from './registry';
-import { WORKER_TOOL_DEFINITIONS } from './policy';
+import { configuredWorkerId, MemoryWorkerRegistry, SupabaseWorkerRegistry, type WorkerRegistry } from './registry';
+import { WORKER_TOOL_DEFINITIONS, workerToolReady, type WorkerHealth } from './policy';
+import { WorkerHeartbeat } from './heartbeat';
 import { safeError, verifyWorkerRequest, type WorkerExecutionRequest, type WorkerExecutionResult } from './protocol';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -38,14 +39,21 @@ function headersOf(req: IncomingMessage): Record<string, string | undefined> {
 
 export function workerConfig(env: NodeJS.ProcessEnv = process.env): {
   secret: string; engine: WorkerEngine; approvals?: ApprovalRepository; mcp: McpWorker; registry: WorkerRegistry;
+  workerId: string; heartbeat: boolean; heartbeatIntervalMs: number;
 } {
   const secret = env.MUXI_WORKER_SECRET ?? '';
   if (secret.length < 32) throw new Error('MUXI_WORKER_SECRET must contain at least 32 characters');
+  const localId = `worker-${hostname().replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 64)}`;
+  const workerId = configuredWorkerId(env.MUXI_WORKER_ID || localId);
+  const heartbeatIntervalMs = Number(env.MUXI_WORKER_HEARTBEAT_INTERVAL_MS ?? 60_000);
+  if (!Number.isInteger(heartbeatIntervalMs) || heartbeatIntervalMs < 15_000 || heartbeatIntervalMs > 300_000) {
+    throw new Error('MUXI_WORKER_HEARTBEAT_INTERVAL_MS must be between 15000 and 300000');
+  }
   const mcpList = parseMcpConfigs(env.MUXI_MCP_SERVERS ?? '');
   const mcp = new McpWorker(mcpList);
   const credentials = CredentialVault.fromEnv(env);
   const approvals = env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY
-    ? new SupabaseApprovalRepository({ url: env.SUPABASE_URL, serviceKey: env.SUPABASE_SERVICE_ROLE_KEY }) : undefined;
+    ? new SupabaseApprovalRepository({ url: env.SUPABASE_URL, serviceKey: env.SUPABASE_SERVICE_ROLE_KEY, workerId }) : undefined;
   const registry = env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY
     ? new SupabaseWorkerRegistry({ url: env.SUPABASE_URL, serviceKey: env.SUPABASE_SERVICE_ROLE_KEY })
     : new MemoryWorkerRegistry();
@@ -54,18 +62,35 @@ export function workerConfig(env: NodeJS.ProcessEnv = process.env): {
     allowShell: env.MUXI_ALLOW_SHELL === 'true', allowCode: env.MUXI_ALLOW_CODE !== 'false',
     allowBrowser: env.MUXI_ALLOW_BROWSER === 'true', allowAndroid: env.MUXI_ALLOW_ANDROID === 'true',
     browserExecutable: env.MUXI_BROWSER_EXECUTABLE, adbPath: env.MUXI_ADB_PATH, androidSerial: env.MUXI_ANDROID_SERIAL,
-    credentials, approvals, mcp, mcpConfigs: mcpList,
+    credentials, approvals, mcp, mcpConfigs: mcpList, workerId,
   });
-  return { secret, engine, approvals, mcp, registry };
+  return { secret, engine, approvals, mcp, registry, workerId, heartbeat: env.MUXI_WORKER_HEARTBEAT !== 'false', heartbeatIntervalMs };
 }
 
-export function createWorkerServer(config: Omit<ReturnType<typeof workerConfig>, 'registry'> & { registry?: WorkerRegistry } = workerConfig()): ReturnType<typeof createServer> {
+type WorkerServerOptions = Omit<ReturnType<typeof workerConfig>, 'registry' | 'workerId' | 'heartbeat' | 'heartbeatIntervalMs'> & {
+  registry?: WorkerRegistry;
+  workerId?: string;
+  heartbeat?: boolean;
+  heartbeatIntervalMs?: number;
+};
+
+export function createWorkerServer(config: WorkerServerOptions = workerConfig()): ReturnType<typeof createServer> {
   const { secret, engine } = config;
   const registry = config.registry ?? new MemoryWorkerRegistry();
+  const workerId = configuredWorkerId(config.workerId ?? engine.id);
+  const seenPrincipals = new Set<string>();
+  let heartbeat: WorkerHeartbeat | undefined;
   const pending = new Map<string, { principal: string; result: WorkerExecutionResult }>();
   const discover = async (principal: string) => {
     try { return { available: true, rows: await registry.list(principal) }; }
     catch { return { available: false, rows: [] }; }
+  };
+  const registrationCapabilities = async (): Promise<string[]> => {
+    const health = await engine.health() as WorkerHealth;
+    const ready = WORKER_TOOL_DEFINITIONS.filter((tool) => workerToolReady(tool.name, health)).map((tool) => tool.name);
+    const dynamic = await config.mcp.catalog().catch(() => []);
+    return [...new Set([...ready, ...dynamic.map((tool) => tool.qualifiedName)])]
+      .filter((name) => /^[a-zA-Z0-9_.:-]{1,80}$/.test(name)).slice(0, 100);
   };
   const recentNonces = new Map<string, number>();
   const rateWindows = new Map<string, { window: number; count: number }>();
@@ -86,8 +111,10 @@ export function createWorkerServer(config: Omit<ReturnType<typeof workerConfig>,
       for (const [nonce, expiry] of recentNonces) if (expiry <= now) recentNonces.delete(nonce);
       const authenticated = await verifyWorkerRequest(secret, req.method ?? 'GET', `${url.pathname}${url.search}`, raw, headersOf(req), now, recentNonces);
       if (!authenticated) return json(res, 401, { error: 'Worker authentication failed' });
+      seenPrincipals.add(principal);
       const window = Math.floor(now / 60_000);
-      const action = url.pathname === '/executions' && req.method === 'POST' ? 'execute' : 'api';
+      const heartbeatRequest = url.pathname === '/register' && url.searchParams.get('heartbeat') === '1';
+      const action = url.pathname === '/executions' && req.method === 'POST' ? 'execute' : heartbeatRequest ? 'heartbeat' : 'api';
       const bucketKey = `${principal}:${action}`;
       const bucket = rateWindows.get(bucketKey);
       const count = bucket?.window === window ? bucket.count + 1 : 1;
@@ -95,12 +122,13 @@ export function createWorkerServer(config: Omit<ReturnType<typeof workerConfig>,
       if (rateWindows.size > 5_000) {
         for (const [key, value] of rateWindows) if (value.window < window - 1) rateWindows.delete(key);
       }
-      if (count > (action === 'execute' ? 30 : 120)) return json(res, 429, { error: 'Worker rate limit exceeded' });
+      if (count > (action === 'execute' ? 30 : action === 'heartbeat' ? 1_000 : 120)) return json(res, 429, { error: 'Worker rate limit exceeded' });
       if (route === 'GET /capabilities') {
         const health = await engine.health() as Record<string, unknown>;
         const mcpTools = await (config.mcp.catalog());
         const registration = await discover(principal);
         const workers = registration.rows.map((row) => ({ id: row.id, capabilities: row.capabilities, status: row.status, lastSeen: row.lastSeen }));
+        void heartbeat?.register(principal);
         return json(res, 200, { ...health, registryAvailable: registration.available, workers, tools: [...WORKER_TOOL_DEFINITIONS, ...mcpTools.map((tool) => ({
           name: tool.qualifiedName, category: 'network', label: `MCP · ${tool.server}`, version: '1', risk: 'medium', summary: tool.description, schema: tool.schema,
           server: tool.server, tool: tool.name,
@@ -109,11 +137,12 @@ export function createWorkerServer(config: Omit<ReturnType<typeof workerConfig>,
       if (route === 'POST /register') {
         const id = typeof parsed.workerId === 'string' ? parsed.workerId : '';
         if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return json(res, 400, { error: 'Invalid worker id' });
-        const capabilities = Array.isArray(parsed.capabilities)
+        if (heartbeatRequest && id !== workerId) return json(res, 403, { error: 'Heartbeat worker identity mismatch' });
+        const capabilities = heartbeatRequest ? await registrationCapabilities() : Array.isArray(parsed.capabilities)
           ? parsed.capabilities.filter((value): value is string => typeof value === 'string' && /^[a-zA-Z0-9_.:-]{1,80}$/.test(value)).slice(0, 100)
           : [];
         await registry.register({ id, principal, capabilities });
-        return json(res, 200, { registered: true, id });
+        return json(res, 200, { registered: true, id, ...(heartbeatRequest ? { heartbeat: true } : {}) });
       }
       if (route === 'GET /workers') {
         const registration = await discover(principal);
@@ -155,6 +184,16 @@ export function createWorkerServer(config: Omit<ReturnType<typeof workerConfig>,
       return json(res, 400, { error: safeError(error) });
     }
   });
+  server.on('listening', () => {
+    const address = server.address();
+    if (!address || typeof address === 'string') return;
+    heartbeat = new WorkerHeartbeat({
+      secret, workerId, endpoint: () => `http://127.0.0.1:${address.port}`,
+      principals: () => seenPrincipals, capabilities: registrationCapabilities,
+      intervalMs: config.heartbeatIntervalMs,
+    });
+    if (config.heartbeat === true) heartbeat.start();
+  });
   let approvalPollRunning = false;
   const poller = setInterval(() => {
     if (approvalPollRunning) return;
@@ -162,7 +201,7 @@ export function createWorkerServer(config: Omit<ReturnType<typeof workerConfig>,
     void engine.processApproved().catch(() => {}).finally(() => { approvalPollRunning = false; });
   }, 2_000);
   poller.unref();
-  server.on('close', () => { clearInterval(poller); void engine.close(); });
+  server.on('close', () => { heartbeat?.stop(); clearInterval(poller); void engine.close(); });
   return server;
 }
 

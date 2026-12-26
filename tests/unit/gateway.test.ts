@@ -6,7 +6,7 @@ const CONVO = '22222222-2222-4222-8222-222222222222';
 const FILE = '33333333-3333-4333-8333-333333333333';
 type Row = Record<string, any>;
 let messages: Row[]; let approvals: Row[]; let usage: Row[]; let llm: Row[]; let native: Row[]; let tokens: Row[];
-let replies: Record<string, (body: Row, signal?: AbortSignal | null) => Response>; let limited: boolean; let liveModels: string[]; let seq: number; let storageFiles: string[];
+let replies: Record<string, (body: Row, signal?: AbortSignal | null) => Response>; let limited: boolean; let liveModels: string[]; let seq: number; let storageFiles: string[]; let auditEvents: Row[];
 
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status });
 const sse = (...events: unknown[]) => new Response(events.map((e) => `data: ${typeof e === 'string' ? e : JSON.stringify(e)}\n\n`).join(''));
@@ -14,7 +14,7 @@ const say = (text: string) => sse({ choices: [{ delta: { content: text } }] }, '
 
 beforeEach(() => {
   Object.assign(process.env, { SUPABASE_URL: 'https://db.test', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'service', GROQ_API_KEY: 'k', GEMINI_API_KEY: 'k', EXA_API_KEY: 'k', OPENROUTER_API_KEY: '', NVIDIA_API_KEY: '' });
-  approvals = []; usage = []; llm = []; native = []; tokens = []; limited = false; seq = 100; liveModels = ['gemini-4-live']; storageFiles = [];
+  approvals = []; usage = []; llm = []; native = []; tokens = []; limited = false; seq = 100; liveModels = ['gemini-4-live']; storageFiles = []; auditEvents = [];
   messages = [];
   replies = { groq: () => say('Hello'), gemini: () => say('From Gemini') };
   vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
@@ -44,7 +44,8 @@ beforeEach(() => {
     if (table === 'conversations') return method === 'POST' ? json([{ id: CONVO, ...body }]) : paged([{ id: CONVO, agent_id: null }]);
     if (table === 'approvals') { if (method === 'POST') approvals.push(body); return paged(approvals); }
     if (table === 'model_usage') { if (method === 'POST') usage.push(body); return paged(usage); }
-    if (table === 'audit_logs' || table === 'google_connections' || table === 'scheduled_jobs' || table === 'job_runs' || table === 'notifications') return json([]);
+    if (table === 'audit_logs') { if (method === 'POST') auditEvents.push(body); return json([]); }
+    if (table === 'google_connections' || table === 'scheduled_jobs' || table === 'job_runs' || table === 'notifications') return json([]);
     if (table === 'stored_files') {
       if (method === 'POST') return json([{ id: FILE, ...body }]);
       return paged([{ object_path: `${USER}/a.pdf`, original_filename: 'a.pdf', content_type: 'application/pdf', file_size: 3 }]);
@@ -411,6 +412,9 @@ describe('security controls', () => {
     expect(Object.keys(body.data)).toContain('messages');
     expect(body.data.stored_files[0].download_url).toContain('/storage/v1/object/sign/');
     expect(JSON.stringify(body)).not.toContain('SUPABASE_SERVICE_ROLE_KEY');
+    expect(auditEvents).toContainEqual(expect.objectContaining({
+      actor_user_id: USER, action: 'data.exported', resource_type: 'export', resource_id: null,
+    }));
     limited = true;
     expect((await call('export', undefined, 'GET')).status).toBe(429);
   });
@@ -423,6 +427,7 @@ describe('security controls', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ deleted: true });
     expect(storageFiles).toEqual([]);
+    expect(auditEvents).toContainEqual(expect.objectContaining({ action: 'account.deleted', actor_user_id: null, resource_type: 'account' }));
   });
 
   it('does not delete the account if files cannot be listed', async () => {

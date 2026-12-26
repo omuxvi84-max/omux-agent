@@ -1,7 +1,7 @@
 // Optional gateway -> execution-worker adapter. No Node APIs are used here so
 // the same module can run in Deno and the local Node gateway.
 import {
-  isWorkerTool, requiresApproval as policyRequiresApproval, WORKER_TOOL_BY_NAME, WORKER_TOOL_DEFINITIONS,
+  isWorkerTool, requiresApproval as policyRequiresApproval, workerToolReady, WORKER_TOOL_BY_NAME, WORKER_TOOL_DEFINITIONS,
   type WorkerToolDefinition, type WorkerToolName,
 } from '../../../workers/policy.ts';
 import { safeError, signWorkerRequest, type WorkerExecutionResult } from '../../../workers/protocol.ts';
@@ -63,17 +63,7 @@ async function request(config: RuntimeConfig, method: string, path: string, body
 }
 
 function ready(name: string, body: CapabilityBody, server?: string): boolean {
-  const sandbox = body.sandbox ?? {};
-  if (name === 'worker_shell') return sandbox.linux === true && sandbox.shell === true;
-  if (name === 'worker_python') return sandbox.python === true;
-  if (name === 'worker_node') return sandbox.node === true;
-  if (['worker_files', 'worker_process', 'worker_orchestrate'].includes(name)) return sandbox.linux === true;
-  if (name === 'worker_git') return sandbox.linux === true && sandbox.git === true;
-  if (name === 'browser_automation') return body.browser?.enabled === true && body.browser.ready === true;
-  if (name === 'android_execute') return body.android?.enabled === true && body.android.ready === true;
-  if (name === 'mcp_call') return Boolean(body.mcp?.some((server) => server.ready));
-  if (name.startsWith('mcp_')) return Boolean(body.mcp?.some((entry) => entry.ready && (!server || entry.id === server)));
-  return false;
+  return workerToolReady(name, body, server);
 }
 
 async function capabilities(principal: string, env: RuntimeEnvironment): Promise<{ config: RuntimeConfig; body: CapabilityBody } | null> {

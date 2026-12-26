@@ -77,7 +77,7 @@ export const WORKER_TOOL_DEFINITIONS: WorkerToolDefinition[] = [
       text: text('Form value; password values must use credentialRef'), value: text('Select value'),
       credentialRef: text('Encrypted credential id, never a password'), path: text('Workspace file path'),
       username: text('Username for a credential-reference login'), passwordSelector: text('Password input selector'),
-      submit: text('Optional submit selector'), checked: boolean(), waitForDownload: boolean(),
+      submit: text('Submit selector for authenticate'), successSelector: text('Required post-login element for authenticate'), checked: boolean(), waitForDownload: boolean(),
     }, ['action']),
   },
   {
@@ -101,6 +101,28 @@ export const WORKER_TOOL_BY_NAME = new Map(WORKER_TOOL_DEFINITIONS.map((tool) =>
 
 export function isWorkerTool(name: string): name is WorkerToolName {
   return WORKER_TOOL_BY_NAME.has(name as WorkerToolName);
+}
+
+export type WorkerHealth = {
+  sandbox?: { linux?: boolean; shell?: boolean; python?: boolean; node?: boolean; git?: boolean };
+  browser?: { enabled?: boolean; ready?: boolean };
+  android?: { enabled?: boolean; ready?: boolean };
+  mcp?: Array<{ id?: string; ready?: boolean }>;
+};
+
+/** Shared readiness rule used by both the gateway catalog and worker heartbeats. */
+export function workerToolReady(name: string, health: WorkerHealth, server?: string): boolean {
+  const sandbox = health.sandbox ?? {};
+  if (name === 'worker_shell') return sandbox.linux === true && sandbox.shell === true;
+  if (name === 'worker_python') return sandbox.python === true;
+  if (name === 'worker_node') return sandbox.node === true;
+  if (['worker_files', 'worker_process', 'worker_orchestrate'].includes(name)) return sandbox.linux === true;
+  if (name === 'worker_git') return sandbox.linux === true && sandbox.git === true;
+  if (name === 'browser_automation') return health.browser?.enabled === true && health.browser.ready === true;
+  if (name === 'android_execute') return health.android?.enabled === true && health.android.ready === true;
+  if (name === 'mcp_call') return Boolean(health.mcp?.some((entry) => entry.ready));
+  if (name.startsWith('mcp_')) return Boolean(health.mcp?.some((entry) => entry.ready && (!server || entry.id === server)));
+  return false;
 }
 
 export function isReadOnly(tool: WorkerToolName, args: Record<string, unknown>): boolean {
