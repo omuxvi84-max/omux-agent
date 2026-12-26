@@ -1,4 +1,6 @@
-/** App mark: a tiny gradient orb, matching the living companion. */
+import ghost from '../assets/ghost.png';
+
+/** App mark: the ghost character, cropped, no background. */
 export default function Logo({ size = 40 }: { size?: number }) {
-  return <span className="logo-mark" style={{ width: size, height: size }} aria-hidden="true" />;
+  return <img className="logo-mark" src={ghost} alt="" width={size} height={size} draggable={false} />;
 }
