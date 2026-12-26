@@ -105,11 +105,23 @@ function FileChip({ file }: { file: Attachment }) {
   useEffect(() => {
     if (src || !file.type?.startsWith('image/')) return;
     let live = true;
-    void previewAttachment(file.id).then((url) => { if (live && url) setSrc(url); });
+    void previewAttachment(file.id).then((url) => { if (live && url) setSrc(url); }).catch(() => {});
     return () => { live = false; };
   }, [file.id, file.type, src]);
   if (src) return <a className="file-image" href={src} target="_blank" rel="noopener noreferrer"><img src={src} alt={file.name} /></a>;
   return <span className="file"><FileText /> {file.name}</span>;
+}
+
+function Picture({ img }: { img: GeneratedImage }) {
+  const [src, setSrc] = useState(img.url ?? null);
+  useEffect(() => {
+    if (src) return;
+    let live = true;
+    void previewAttachment(img.id).then((url) => { if (live && url) setSrc(url); }).catch(() => {});
+    return () => { live = false; };
+  }, [img.id, src]);
+  if (src) return <a className="file-image" href={src} target="_blank" rel="noopener noreferrer"><img src={src} alt={img.alt} /></a>;
+  return <span className="file"><FileText /> {img.alt}</span>;
 }
 
 type Props = { message: Message; last: boolean; status: string; reading: 'loading' | 'playing' | null; onRetry: () => void; onSpeak: (m: Message) => void };
@@ -148,7 +160,7 @@ function MessageItem({ message: m, last, status, reading, onRetry, onSpeak }: Pr
           },
         }}>{cite(m)}</Markdown>
       )}
-      {pictures.length > 0 && <div className="yt-list">{pictures.map((img) => <FileChip key={img.id} file={{ id: img.id, name: img.alt, type: 'image/png' }} />)}</div>}
+      {pictures.length > 0 && <div className="yt-list">{pictures.map((img) => <Picture key={img.id} img={img} />)}</div>}
       {videos.length > 0 && <div className="yt-list">{videos.map((v) => <VideoCard key={v.id} video={v} />)}</div>}
       {streaming && (!m.content || status) && <p className="working">{status || 'Thinking'}</p>}
       {m.status === 'error' && <p className="note bad" role="alert">{m.error || 'Something went wrong.'}</p>}

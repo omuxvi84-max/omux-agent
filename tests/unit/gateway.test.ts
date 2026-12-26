@@ -176,7 +176,7 @@ describe('chat', () => {
       '[DONE]');
     const out = await events(await call('chat', { content: 'draw a baobab' }));
     expect(out.find((e) => e.type === 'tool')).toMatchObject({ name: 'generate_image', status: 'done' });
-    expect(out.at(-1)!.message.metadata.images).toEqual([{ id: FILE, alt: 'A baobab at dusk' }]);
+    expect(out.at(-1)!.message.metadata.images).toEqual([{ id: FILE, alt: 'draw a baobab', url: 'https://db.test/storage/v1/object/sign/x?token=t' }]);
     expect(out.at(-1)!.message.content).toBe('Here is the picture.');
   });
 

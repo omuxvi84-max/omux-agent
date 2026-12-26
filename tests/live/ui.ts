@@ -28,11 +28,17 @@ const send = async (text: string) => {
 };
 const menu = async (item: string) => { await page.click('[aria-label="Open menu"]'); await page.waitForSelector('.drawer.open'); await page.locator('.drawer').getByRole('button', { name: item, exact: true }).click(); };
 const closeSheet = () => page.getByRole('button', { name: 'Close settings' }).click();
+const openAccount = async () => {
+  await page.click('[aria-label="Open menu"]');
+  await page.waitForSelector('.drawer.open');
+  await page.locator('.drawer').getByRole('button', { name: 'Account', exact: true }).click();
+  await page.waitForSelector('.settings-hub');
+};
 const settingsPage = async (item: string) => {
-  await page.locator('button[aria-label=Settings]').first().click();
+  await openAccount();
   const rows = page.locator('button.settings-row');
   const index = await rows.evaluateAll((els, wanted) => els.findIndex((el) => el.querySelector('strong')?.textContent?.trim() === wanted), item);
-  if (index < 0) throw new Error(`Settings item not found: ${item}`);
+  if (index < 0) throw new Error(`Account item not found: ${item}`);
   await rows.nth(index).click();
 };
 const roles = (p: Page) => p.locator('.message').evaluateAll((all) => all.map((m) => (m.classList.contains('user') ? 'u' : 'a')).join(''));
@@ -153,11 +159,10 @@ await group('Tasks and settings', async () => {
   check('settings are kept', named === 'Davie' && focused === 'true', `${named} / ${focused}`);
   await closeSheet();
 });
-await group('Settings hub', async () => {
+await group('Account hub', async () => {
   const pages = ['Profile', 'Voice', 'Personality', 'Appearance', 'Memory', 'Tasks', 'Files', 'Integrations', 'Support & Services', 'About', 'Privacy'];
   const seen: string[] = [];
-  await page.locator('button[aria-label=Settings]').first().click();
-  await page.waitForSelector('.settings-hub');
+  await openAccount();
   for (const name of pages) {
     await page.locator('.settings-row').filter({ has: page.locator('strong', { hasText: name }) }).click();
     const title = await page.locator('.settings-page h1').innerText();
@@ -165,18 +170,18 @@ await group('Settings hub', async () => {
     await page.click('[aria-label="Back to settings"]');
     await page.waitForSelector('.settings-hub');
   }
-  check('every settings page opens and returns to the hub', seen.length === pages.length && seen.every((t, i) => t.includes(pages[i].split(' ')[0])), seen.join(', '));
+  check('every account page opens and returns to the hub', seen.length === pages.length && seen.every((t, i) => t.includes(pages[i].split(' ')[0])), seen.join(', '));
   await closeSheet();
 });
 await group('Live voice', async () => {
   await page.click('[aria-label="New chat"]');
   await page.click('[aria-label="Talk to Muxi"]');
-  await page.waitForSelector('.orb.listening', { timeout: 20_000 });
+  await page.waitForSelector('.live-avatar.listening, .orb.listening', { timeout: 20_000 });
   check('voice connects and listens', true);
   if (process.env.SPEECH_WAV) {
     const heard = await page.waitForFunction(() => /lilongwe/i.test(document.querySelector('.captions .muxi')?.textContent ?? ''), null, { timeout: 40_000 }).then(() => true, () => false);
     check('Muxi answers a spoken question', heard, `${await page.locator('.voice .state').innerText()} | ${await page.locator('.captions').innerText()}`.replace(/\s+/g, ' '));
-    await page.waitForSelector('.orb.listening', { timeout: 30_000 });
+    await page.waitForSelector('.live-avatar.listening, .orb.listening', { timeout: 30_000 });
   }
   await page.screenshot({ path: 'ui-voice.png' });
   await page.click('[aria-label="End voice chat"]');
@@ -186,8 +191,9 @@ await group('Live voice', async () => {
   }
 });
 await group('Leaving', async () => {
-  await page.click('[aria-label=Settings]');
-  await page.click('text=Sign out');
+  await page.click('[aria-label="Open menu"]');
+  await page.waitForSelector('.drawer.open');
+  await page.locator('.drawer').getByRole('button', { name: 'Sign out', exact: true }).click();
   await page.fill('input[type=email]', email);
   await page.fill('input[type=password]', password);
   await page.getByRole('button', { name: 'Sign in' }).click();

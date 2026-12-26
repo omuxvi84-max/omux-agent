@@ -574,7 +574,7 @@ function FilesPage({ notify }: Common) {
 /* ---------- Shell ---------- */
 
 const TITLES: Record<SettingsPage, string> = {
-  hub: 'Settings', profile: 'Profile', voice: 'Voice', personality: 'Personality', appearance: 'Appearance',
+  hub: 'Account', profile: 'Profile', voice: 'Voice', personality: 'Personality', appearance: 'Appearance',
   integrations: 'Integrations', about: 'About', privacy: 'Privacy', support: 'Support & Services',
   memory: 'Memory', tasks: 'Tasks', files: 'Files',
 };
@@ -601,7 +601,7 @@ export default function Settings(props: Props) {
     <div className="settings-page" role="dialog" aria-modal="true" aria-label={TITLES[page]}>
       <header>
         {page === 'hub'
-          ? <h1>Settings</h1>
+          ? <h1>Account</h1>
           : <button className="icon" aria-label="Back to settings" onClick={() => onPage('hub')}><ArrowLeft /></button>}
         {page !== 'hub' && <h1>{TITLES[page]}</h1>}
         <button className="icon" aria-label="Close settings" onClick={() => onClose()}><X /></button>

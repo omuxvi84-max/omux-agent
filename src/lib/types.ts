@@ -1,6 +1,6 @@
 export type Source = { title: string; url: string };
 export type Video = { id: string; title: string; channel: string; thumb: string; url: string };
-export type GeneratedImage = { id: string; alt: string };
+export type GeneratedImage = { id: string; alt: string; url?: string };
 export type ToolNote = { name: string; status: 'done' | 'failed' | 'awaiting_approval'; summary: string };
 export type Attachment = { id: string; name: string; type: string; preview?: string };
 export type ModelChoice = { provider: string; id: string };

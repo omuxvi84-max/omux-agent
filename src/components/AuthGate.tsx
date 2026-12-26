@@ -178,7 +178,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
             </details>
             <details className="legal">
               <summary>Privacy Policy</summary>
-              <p>Your chats, files and memories belong to your account. They are used to run Muxi for you and are not sold. You can export or delete them in Settings. Voice and search features send audio or queries to the providers that power those tools.</p>
+              <p>Your chats, files and memories belong to your account. They are used to run Muxi for you and are not sold. You can export or delete them from Account in the menu. Voice and search features send audio or queries to the providers that power those tools.</p>
             </details>
           </>
         )}
