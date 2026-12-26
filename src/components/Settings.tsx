@@ -408,7 +408,7 @@ function AboutPage() {
         <h2>Muxi</h2>
         <p>Version 1.0.0</p>
       </div>
-      <p className="note">Muxi is a personal AI assistant by Omux VI. It chats, searches the web, finds videos, reads files, remembers what matters and talks with you by voice.</p>
+      <p className="note">Muxi is a personal AI assistant by Omux VI. It thinks ahead, decides, learns from what you approve, chats, searches the web, finds videos, reads files and talks with you by voice.</p>
       <ul className="about-list">
         <li><strong>Chat</strong><span>Streaming answers with sources, charts and file reading</span></li>
         <li><strong>Voice</strong><span>Live conversation you can interrupt, plus read-aloud</span></li>

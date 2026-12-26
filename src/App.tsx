@@ -67,13 +67,17 @@ export default function App() {
   }, [prefs.appearance]);
 
   const [email, setEmail] = useState('');
-  const [profile, setProfile] = useState<{ display_name: string | null; onboarded_at: string | null } | null>(null);
+  const [profile, setProfile] = useState<{ display_name: string | null; onboarded_at: string | null; locale: string | null } | null>(null);
   const [profileLoaded, setProfileLoaded] = useState(false);
   useEffect(() => {
     void supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user.email ?? ''));
-    void getProfile().then((p) => setProfile(p ? { display_name: p.display_name, onboarded_at: p.onboarded_at } : null))
+    void getProfile().then((p) => setProfile(p ? { display_name: p.display_name, onboarded_at: p.onboarded_at, locale: p.locale } : null))
       .catch(() => setProfile(null)).finally(() => setProfileLoaded(true));
   }, []);
+  useEffect(() => {
+    const locale = (profile?.locale || Intl.DateTimeFormat().resolvedOptions().locale || 'en').slice(0, 16);
+    document.documentElement.lang = locale.split('-')[0] || 'en';
+  }, [profile?.locale]);
 
   const [drawer, setDrawer] = useState(false);
   const [settings, setSettings] = useState<SettingsPage | null>(null);
@@ -197,7 +201,7 @@ export default function App() {
   const empty = !chat.messages.length && !chat.loading;
 
   if (profileLoaded && !profile?.onboarded_at && prefs.onboardingDone !== true) {
-    return <Onboarding name={profile?.display_name ?? email.split('@')[0] ?? 'there'} onDone={() => { setProfile((p) => ({ display_name: p?.display_name ?? null, onboarded_at: new Date().toISOString() })); setLocal((n) => ({ ...n, onboardingDone: true })); }} />;
+    return <Onboarding name={profile?.display_name ?? email.split('@')[0] ?? 'there'} onDone={() => { setProfile((p) => ({ display_name: p?.display_name ?? null, onboarded_at: new Date().toISOString(), locale: p?.locale ?? null })); setLocal((n) => ({ ...n, onboardingDone: true })); }} />;
   }
 
   return (

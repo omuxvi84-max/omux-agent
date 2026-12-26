@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { choose, handler, sseData } from '../../supabase/functions/muxi/index';
+import { choose, handler, shouldThink, sseData } from '../../supabase/functions/muxi/index';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const CONVO = '22222222-2222-4222-8222-222222222222';
@@ -222,6 +222,15 @@ describe('live', () => {
   it('prefers models the key can reach', () => {
     expect(choose(['a', 'b'], ['b'])).toEqual(['b']);
     expect(choose(['a', 'b'], [])).toEqual(['a', 'b']);
+  });
+});
+
+describe('thinking', () => {
+  it('turns DeepThink on for hard work even when the user did not tap it', () => {
+    expect(shouldThink('hi', false)).toBe(false);
+    expect(shouldThink('hi', true)).toBe(true);
+    expect(shouldThink('Compare these two architectures and recommend one', false)).toBe(true);
+    expect(shouldThink('x'.repeat(240), false)).toBe(true);
   });
 });
 
