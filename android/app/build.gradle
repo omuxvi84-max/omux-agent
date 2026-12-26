@@ -21,17 +21,17 @@ android {
     // The key comes from the environment; it is never stored in this repository.
     signingConfigs {
         release {
-            if (System.getenv('MUXI_KEYSTORE')) {
-                storeFile file(System.getenv('MUXI_KEYSTORE'))
-                storePassword System.getenv('MUXI_KEYSTORE_PASSWORD')
-                keyAlias System.getenv('MUXI_KEY_ALIAS')
-                keyPassword System.getenv('MUXI_KEYSTORE_PASSWORD')
+            if (System.getenv('ANDROID_KEYSTORE_FILE')) {
+                storeFile file(System.getenv('ANDROID_KEYSTORE_FILE'))
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
             }
         }
     }
     buildTypes {
         release {
-            if (System.getenv('MUXI_KEYSTORE')) signingConfig signingConfigs.release
+            if (System.getenv('ANDROID_KEYSTORE_FILE')) signingConfig signingConfigs.release
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
