@@ -51,13 +51,13 @@ export default function Support({ notify }: { notify: (t: string) => void }) {
         <li><strong>Google</strong><span>Calendar, Gmail, Drive and Sheets when connected</span></li>
       </ul>
       <form className="fields" onSubmit={submit}>
-        <label>Subject<input value={subject} maxLength={160} required placeholder="What do you need help with?" onChange={(e) => setSubject(e.target.value)} /></label>
-        <label>Category
-          <select value={category} onChange={(e) => setCategory(e.target.value)}>
+        <label htmlFor="support-subject">Subject<input id="support-subject" value={subject} maxLength={160} required placeholder="What do you need help with?" onChange={(e) => setSubject(e.target.value)} /></label>
+        <label htmlFor="support-category">Category
+          <select id="support-category" value={category} onChange={(e) => setCategory(e.target.value)}>
             {CATEGORIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </label>
-        <label>Message<textarea rows={5} maxLength={4000} required placeholder="Tell us what happened, and what you expected." value={message} onChange={(e) => setMessage(e.target.value)} /></label>
+        <label htmlFor="support-message">Message<textarea id="support-message" rows={5} maxLength={4000} required placeholder="Tell us what happened, and what you expected." value={message} onChange={(e) => setMessage(e.target.value)} /></label>
         <button className="primary" disabled={busy || !subject.trim() || !message.trim()}>
           <Send /> {busy ? 'Sending…' : 'Send request'}
         </button>

@@ -118,25 +118,25 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
         {signup && (
           <>
-            <label className="field">Full name
-              <span className="input-wrap"><User /><input value={name} maxLength={100} autoComplete="name" placeholder="Your name" onChange={(e) => setName(e.target.value)} /></span>
+            <label className="field" htmlFor="auth-name">Full name
+              <span className="input-wrap"><User /><input id="auth-name" value={name} maxLength={100} autoComplete="name" placeholder="Your name" onChange={(e) => setName(e.target.value)} /></span>
             </label>
-            <label className="field">Username <small>optional</small>
-              <span className="input-wrap"><User /><input value={username} maxLength={30} autoComplete="username" placeholder="yourname" onChange={(e) => setUsername(e.target.value.toLowerCase())} /></span>
+            <label className="field" htmlFor="auth-username">Username <small>optional</small>
+              <span className="input-wrap"><User /><input id="auth-username" value={username} maxLength={30} autoComplete="username" placeholder="yourname" onChange={(e) => setUsername(e.target.value.toLowerCase())} /></span>
             </label>
           </>
         )}
 
         {mode !== 'reset' && (
-          <label className="field">Email
-            <span className="input-wrap"><Mail /><input type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required /></span>
+          <label className="field" htmlFor="auth-email">Email
+            <span className="input-wrap"><Mail /><input id="auth-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required /></span>
           </label>
         )}
 
         {mode !== 'forgot' && (
-          <label className="field">{mode === 'reset' ? 'New password' : 'Password'}
+          <label className="field" htmlFor="auth-password">{mode === 'reset' ? 'New password' : 'Password'}
             <span className="input-wrap"><Lock />
-              <input type={show ? 'text' : 'password'} autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+              <input id="auth-password" type={show ? 'text' : 'password'} autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
                 placeholder={mode === 'signin' ? 'Your password' : 'At least 8 characters'}
                 minLength={mode === 'signin' ? undefined : 8} value={password} onChange={(e) => setPassword(e.target.value)} required />
               <button type="button" className="icon" aria-label={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)}>{show ? <EyeOff /> : <Eye />}</button>
@@ -153,9 +153,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
             {password && strength.hints.length > 0 && (
               <ul className="hints">{strength.hints.map((h) => <li key={h}>{h}</li>)}</ul>
             )}
-            <label className="field">Confirm password
+            <label className="field" htmlFor="auth-confirm">Confirm password
               <span className="input-wrap"><Lock />
-                <input type={show ? 'text' : 'password'} autoComplete="new-password" placeholder="Repeat your password"
+                <input id="auth-confirm" type={show ? 'text' : 'password'} autoComplete="new-password" placeholder="Repeat your password"
                   value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
                 {confirm && confirm === password && <Check className="ok-tick" aria-label="Passwords match" />}
               </span>

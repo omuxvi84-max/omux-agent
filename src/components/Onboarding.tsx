@@ -58,8 +58,8 @@ export default function Onboarding({ name, onDone }: { name: string; onDone: () 
           <>
             <h1>{STEPS[1].title}</h1>
             <p>{STEPS[1].body}</p>
-            <label className="field">What should Muxi call you?
-              <input value={displayName} maxLength={100} autoComplete="name" placeholder="Your name" onChange={(e) => setDisplayName(e.target.value)} />
+            <label className="field" htmlFor="onboard-name">What should Muxi call you?
+              <input id="onboard-name" value={displayName} maxLength={100} autoComplete="name" placeholder="Your name" onChange={(e) => setDisplayName(e.target.value)} />
             </label>
             <div className="choice-grid" role="radiogroup" aria-label="Personality">
               {PERSONALITIES.map(([id, label, hint]) => (

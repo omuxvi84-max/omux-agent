@@ -175,11 +175,11 @@ function ProfilePage({ notify }: Common) {
         <input ref={picker} type="file" hidden accept="image/jpeg,image/png,image/webp"
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void pickAvatar(f); }} />
       </div>
-      <label>Display name<input value={name} maxLength={100} autoComplete="name" onChange={(e) => setName(e.target.value)} /></label>
-      <label>Username<input value={username} maxLength={30} autoComplete="username" placeholder="yourname" onChange={(e) => setUsername(e.target.value.toLowerCase())} /></label>
-      <label>Bio<textarea rows={3} maxLength={500} value={bio} placeholder="A little about you" onChange={(e) => setBio(e.target.value)} /></label>
-      <label>Time zone
-        <select value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+      <label htmlFor="profile-name">Display name<input id="profile-name" value={name} maxLength={100} autoComplete="name" onChange={(e) => setName(e.target.value)} /></label>
+      <label htmlFor="profile-username">Username<input id="profile-username" value={username} maxLength={30} autoComplete="username" placeholder="yourname" onChange={(e) => setUsername(e.target.value.toLowerCase())} /></label>
+      <label htmlFor="profile-bio">Bio<textarea id="profile-bio" rows={3} maxLength={500} value={bio} placeholder="A little about you" onChange={(e) => setBio(e.target.value)} /></label>
+      <label htmlFor="profile-timezone">Time zone
+        <select id="profile-timezone" value={timezone} onChange={(e) => setTimezone(e.target.value)}>
           {(TIMEZONES.includes(timezone) ? TIMEZONES : [timezone, ...TIMEZONES]).map((z) => (
             <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>
           ))}
@@ -209,10 +209,10 @@ function VoicePage({ notify, prefs, setPrefs }: Common & { prefs: Prefs; setPref
   };
   return (
     <div className="fields">
-      <label>Live voice<select value={prefs.voice ?? 'Aoede'} onChange={(e) => setPrefs({ voice: e.target.value })}>{VOICES.map((v) => <option key={v}>{v}</option>)}</select></label>
-      <label>Live language<select value={prefs.voiceLanguage ?? 'en'} onChange={(e) => setPrefs({ voiceLanguage: e.target.value as 'en' | 'ny' })}><option value="en">English</option><option value="ny">Chichewa</option></select></label>
-      <label>Reading voice<select value={readingVoice} onChange={(e) => setPrefs({ readingVoice: e.target.value })}>{Object.entries(READING_VOICES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-      <label>Reading speed<select value={prefs.readingRate ?? 1} onChange={(e) => setPrefs({ readingRate: Number(e.target.value) })}><option value={0.85}>Slower</option><option value={1}>Normal</option><option value={1.2}>Faster</option></select></label>
+      <label htmlFor="voice-live">Live voice<select id="voice-live" value={prefs.voice ?? 'Aoede'} onChange={(e) => setPrefs({ voice: e.target.value })}>{VOICES.map((v) => <option key={v}>{v}</option>)}</select></label>
+      <label htmlFor="voice-language">Live language<select id="voice-language" value={prefs.voiceLanguage ?? 'en'} onChange={(e) => setPrefs({ voiceLanguage: e.target.value as 'en' | 'ny' })}><option value="en">English</option><option value="ny">Chichewa</option></select></label>
+      <label htmlFor="voice-reading">Reading voice<select id="voice-reading" value={readingVoice} onChange={(e) => setPrefs({ readingVoice: e.target.value })}>{Object.entries(READING_VOICES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+      <label htmlFor="voice-speed">Reading speed<select id="voice-speed" value={prefs.readingRate ?? 1} onChange={(e) => setPrefs({ readingRate: Number(e.target.value) })}><option value={0.85}>Slower</option><option value={1}>Normal</option><option value={1.2}>Faster</option></select></label>
       <button type="button" className="secondary" onClick={() => void sample()}>{playing ? <Square /> : <Volume2 />} {playing ? 'Stop' : 'Hear this voice'}</button>
       <p className="note">Live voice uses your microphone and can be interrupted at any time. Reading voice reads answers aloud from the chat.</p>
     </div>
@@ -327,8 +327,8 @@ function AppearancePage({ prefs, setPrefs }: Common & { prefs: Prefs; setPrefs: 
           ))}
         </div>
       </div>
-      <label>Text size
-        <select value={look.fontScale ?? 1} onChange={(e) => patch({ fontScale: Number(e.target.value) })}>
+      <label htmlFor="appearance-size">Text size
+        <select id="appearance-size" value={look.fontScale ?? 1} onChange={(e) => patch({ fontScale: Number(e.target.value) })}>
           <option value={0.9}>Compact</option><option value={1}>Default</option><option value={1.1}>Large</option><option value={1.2}>Extra large</option>
         </select>
       </label>
@@ -448,9 +448,9 @@ function PrivacyPage({ notify, email, prefs, setPrefs, onChatsCleared }: Common 
           setChanging(false);
         }
       }}>
-        <label>New password<input type="password" autoComplete="new-password" minLength={8} value={newPw} onChange={(e) => setNewPw(e.target.value)} /></label>
+        <label htmlFor="privacy-new-password">New password<input id="privacy-new-password" type="password" autoComplete="new-password" minLength={8} value={newPw} onChange={(e) => setNewPw(e.target.value)} /></label>
         {newPw && <p className="note">Strength: {strength.label}</p>}
-        <label>Confirm new password<input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
+        <label htmlFor="privacy-confirm-password">Confirm new password<input id="privacy-confirm-password" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
         <button className="secondary" disabled={changing || !newPw || !again}>{changing ? 'Saving…' : 'Change password'}</button>
       </form>
       <button className="secondary" onClick={() => supabase.auth.signOut({ scope: 'local' })}><LogOut /> Sign out</button>
@@ -460,9 +460,9 @@ function PrivacyPage({ notify, email, prefs, setPrefs, onChatsCleared }: Common 
           if (await attempt(notify, () => deleteAccount(password))) setTyped(null);
           setDeleting(false);
         }}>
-          <label>This permanently deletes your chats, files and memory. Type DELETE and enter your password to confirm.
-            <input value={typed} autoFocus autoCapitalize="characters" onChange={(e) => setTyped(e.target.value)} />
-            <input type="password" autoComplete="current-password" aria-label="Password" placeholder="Your password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <label htmlFor="delete-confirm">This permanently deletes your chats, files and memory. Type DELETE and enter your password to confirm.
+            <input id="delete-confirm" value={typed} autoFocus autoCapitalize="characters" aria-label="Type DELETE to confirm" onChange={(e) => setTyped(e.target.value)} />
+            <input id="delete-password" type="password" autoComplete="current-password" aria-label="Password" placeholder="Your password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
           <div className="row"><button className="primary danger" disabled={typed !== 'DELETE' || !password || deleting}>{deleting ? 'Deleting…' : 'Delete account'}</button><button type="button" className="text" onClick={() => { setTyped(null); setPassword(''); }}>Cancel</button></div>
         </form>
@@ -598,9 +598,9 @@ function AgentsPage({ notify, agents, active, reload, onUse }: Common & { agents
       })) setEdit(null);
     };
     return <form className="fields" onSubmit={save}>
-      <label>Name<input value={edit.name ?? ''} maxLength={60} required autoFocus onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></label>
-      <label>What it is for<input value={edit.description ?? ''} maxLength={160} onChange={(e) => setEdit({ ...edit, description: e.target.value })} /></label>
-      <label>Instructions<textarea rows={7} value={edit.instructions ?? ''} maxLength={6000} required placeholder="How should this agent behave?" onChange={(e) => setEdit({ ...edit, instructions: e.target.value })} /></label>
+      <label htmlFor="agent-name">Name<input id="agent-name" value={edit.name ?? ''} maxLength={60} required autoFocus onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></label>
+      <label htmlFor="agent-purpose">What it is for<input id="agent-purpose" value={edit.description ?? ''} maxLength={160} onChange={(e) => setEdit({ ...edit, description: e.target.value })} /></label>
+      <label htmlFor="agent-instructions">Instructions<textarea id="agent-instructions" rows={7} value={edit.instructions ?? ''} maxLength={6000} required placeholder="How should this agent behave?" onChange={(e) => setEdit({ ...edit, instructions: e.target.value })} /></label>
       <div className="row"><button className="primary">Save agent</button><button type="button" className="text" onClick={() => setEdit(null)}>Cancel</button></div>
     </form>;
   }
