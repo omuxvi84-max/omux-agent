@@ -834,6 +834,7 @@ export async function handler(req: Request): Promise<Response> {
     if (route === 'GET diagnostics') return await diagnostics(req, ctx);
     if (route === 'GET google-start') return reply(req, await google.start(req, ctx));
     if (route === 'GET google-status') return reply(req, await google.status(ctx));
+    if (route === 'POST google-disconnect') return reply(req, await google.disconnect(ctx));
     if (route === 'GET google-calendar') return reply(req, await google.api(ctx, 'calendar'));
     if (route === 'GET google-gmail') return reply(req, await google.api(ctx, 'gmail'));
     if (route === 'GET google-drive') return reply(req, await google.api(ctx, 'drive'));
