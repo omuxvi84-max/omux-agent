@@ -1,6 +1,6 @@
 # Android release
 
-When you want a signed APK, run **Build release APK** from the Actions tab (it does not run on push). Download it from the run page under **Artifacts > muxi-release-apk**.
+When you want a signed APK and a GitHub Pages deploy, run **Release** from the Actions tab (it does not run on push). Download the APK from the run page under **Artifacts > muxi-release-apk**.
 
 ## Keep one signing key
 

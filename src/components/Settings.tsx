@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
-  ArrowLeft, Brain, Check, ChevronRight, Cloud, Cpu, FileText, Info, ListChecks, Palette, Pencil, Pin, PinOff,
+  ArrowLeft, Brain, Check, Cloud, Cpu, FileText, Info, ListChecks, Palette, Pencil, Pin, PinOff,
   Plus, Shield, Sparkles, Square, Trash2, User, Volume2, X, LifeBuoy, Bot, LogOut, Download, Camera,
 } from 'lucide-react';
 import {
@@ -86,17 +86,14 @@ function Hub({ onPage, email, onClose }: Common & { onPage: (p: SettingsPage) =>
       {GROUPS.map((group) => (
         <section key={group.title} className="settings-group">
           <h3>{group.title}</h3>
-          <ul className="settings-list">
+          <div className="settings-list">
             {group.items.map(({ id, label, hint, icon: Icon }) => (
-              <li key={id}>
-                <button className="settings-row" onClick={() => onPage(id)}>
-                  <span className="settings-icon"><Icon /></span>
-                  <span className="settings-text"><strong>{label}</strong><small>{hint}</small></span>
-                  <ChevronRight className="chev" />
-                </button>
-              </li>
+              <button key={id} type="button" className="settings-row" onClick={() => onPage(id)}>
+                <span className="settings-icon"><Icon /></span>
+                <span className="settings-text"><strong>{label}</strong><small>{hint}</small></span>
+              </button>
             ))}
-          </ul>
+          </div>
         </section>
       ))}
       <button className="secondary" onClick={onClose}>Done</button>

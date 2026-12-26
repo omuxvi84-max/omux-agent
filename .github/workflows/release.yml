@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: Android version code
+        required: false
+        default: "1"
+        type: string
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: true
+
+jobs:
+  release:
+    name: Web and APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+      - name: Build GitHub Pages
+        run: npm run build
+        env:
+          VITE_BASE_PATH: /omux-agent/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Sync Android (root web base)
+        run: npm run android:sync
+        env:
+          VERSION_CODE: ${{ inputs.version_code }}
+      - name: Restore or create signing key
+        id: sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/omux-release.keystore
+            printf 'password=%s\n' "${ANDROID_KEYSTORE_PASSWORD}" >> "$GITHUB_OUTPUT"
+            printf 'alias=%s\n' "${ANDROID_KEY_ALIAS:-muxi}" >> "$GITHUB_OUTPUT"
+            printf 'key_password=%s\n' "${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}" >> "$GITHUB_OUTPUT"
+          else
+            keytool -genkeypair -keystore android/app/omux-release.keystore -alias muxi \
+              -keyalg RSA -keysize 3072 -validity 10000 \
+              -storepass android -keypass android \
+              -dname 'CN=Muxi, OU=Omux VI, O=Omux VI, L=Lilongwe, C=MW'
+            printf 'password=android\n' >> "$GITHUB_OUTPUT"
+            printf 'alias=muxi\n' >> "$GITHUB_OUTPUT"
+            printf 'key_password=android\n' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Assemble signed APK
+        env:
+          VERSION_CODE: ${{ inputs.version_code }}
+          ANDROID_KEYSTORE_FILE: ${{ github.workspace }}/android/app/omux-release.keystore
+          ANDROID_KEYSTORE_PASSWORD: ${{ steps.sign.outputs.password }}
+          ANDROID_KEY_ALIAS: ${{ steps.sign.outputs.alias }}
+          ANDROID_KEY_PASSWORD: ${{ steps.sign.outputs.key_password }}
+        run: ./android/gradlew --no-daemon --stacktrace assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: muxi-release-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+      - if: always()
+        run: rm -f android/app/omux-release.keystore
