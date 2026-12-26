@@ -312,8 +312,11 @@ restart. Do not claim heartbeat recovery until that live test passes.
 - Record the function version and artifact SHA as deployment evidence. Verify
   that the function actually loads the new minified `as handler` artifact.
 
-The artifact commit and boot update are prepared next; no hosted function has
-been created or updated yet.
+The immutable artifact commit is
+`af6d05ddda5678e17a382b41fb69e5165fd5d504`; it contains the validated source
+and generated gateway bundles. The subsequent boot-update commit pins both
+`SRC` URLs in `deploy/muxi.boot.ts` to that full artifact SHA. No hosted
+function has been created or updated yet.
 
 ### 4. Health and recovery monitoring
 
