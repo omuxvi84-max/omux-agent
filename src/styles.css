@@ -10,6 +10,7 @@
   color: var(--ink); background: #0a1020; color-scheme: dark; -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility;
 }
+html.kb { --bottom: 0px; }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; overflow: hidden; }
 body { margin: 0; overflow: hidden; overscroll-behavior: none; }
@@ -123,7 +124,8 @@ th, td { text-align: left; padding: 8px 14px 8px 0; border-bottom: 1px solid var
 .to-end { position: absolute; z-index: 1; bottom: calc(160px + var(--bottom)); left: 50%; translate: -50%; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: #24336f; border: 1px solid var(--line); }
 
 /* Composer */
-.composer { position: relative; background: rgb(48 20 92 / .62); border: 1px solid rgb(255 255 255 / .45); border-bottom: 0; border-radius: 28px 28px 0 0; padding: 14px 14px calc(14px + var(--bottom)); display: grid; gap: 10px; backdrop-filter: saturate(1.5) blur(24px); translate: 0 calc(-1 * var(--kb, 0px)); z-index: 3; }
+.composer { position: relative; background: rgb(48 20 92 / .62); border: 1px solid rgb(255 255 255 / .45); border-bottom: 0; border-radius: 28px 28px 0 0; padding: 10px 14px 10px; display: grid; gap: 10px; backdrop-filter: saturate(1.5) blur(24px); translate: 0 calc(-1 * var(--kb, 0px)); z-index: 3; }
+html:not(.kb) .composer { padding-bottom: calc(10px + var(--bottom)); }
 .composer textarea { width: 100%; resize: none; background: none; border: 0; outline: 0; padding: 4px 6px; min-height: 28px; max-height: 32vh; font-size: 17px; }
 .composer .count { font-size: 12px; color: var(--soft); text-align: right; padding-inline: 6px; }
 .composer textarea::placeholder, input::placeholder { color: #aeb1d0; opacity: 1; }
