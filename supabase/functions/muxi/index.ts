@@ -96,6 +96,13 @@ const PROVIDER_LABEL: Record<Provider, string> = {
 };
 const OPENCODE_SKIP = /^(jev|gpt-|claude|muse-spark|gemini)/i;
 const LIVE_MODELS = ['gemini-4-live', 'gemini-3.8-live'];
+const NOT_CHAT = /whisper|tts|transcri|speech|embed|imagen|veo|aqa|moderation|guard|rerank|canopy|playai|image-preview|video|audio-preview|\blive\b/i;
+export function isChatModel(id: string): boolean {
+  return Boolean(id) && !NOT_CHAT.test(id);
+}
+function modelLabel(id: string): string {
+  return id.replace(/:free$/i, '').replace(/\//g, ' · ').replace(/-/g, ' ');
+}
 
 const PERSONALITY: Record<string, string> = {
   balanced: 'Be warm, clear and practical.',
@@ -301,6 +308,48 @@ export function choose(preferred: string[], available: string[]): string[] {
   return usable.length ? usable : preferred;
 }
 
+async function pool<T, R>(items: T[], n: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    for (;;) {
+      const i = next++;
+      if (i >= items.length) return;
+      out[i] = await fn(items[i]);
+    }
+  }));
+  return out;
+}
+
+async function probeModel(p: Provider, id: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${PROVIDERS[p].base}/chat/completions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env(PROVIDERS[p].key)}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: id, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1, stream: false }),
+      signal: AbortSignal.timeout(6000),
+    });
+    if (res.ok || res.status === 429) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/** Catalog plus a live ping. Cached so Settings and routing share one check. */
+const workingIds = (p: Provider) => cached(`work:${p}`, async () => {
+  const catalog = (await listModels(p)).filter(isChatModel);
+  const preferred = [...new Set([...PROVIDERS[p].core, ...PROVIDERS[p].think])];
+  const candidates = [...new Set([
+    ...preferred.filter((id) => !catalog.length || catalog.includes(id)),
+    ...catalog,
+  ])].slice(0, 40);
+  if (!candidates.length) return [];
+  const flags = await pool(candidates, 4, (id) => probeModel(p, id));
+  const live = candidates.filter((_, i) => flags[i]);
+  return live.length ? live : catalog;
+});
+
 /* ---------- Streaming ---------- */
 
 export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
@@ -407,8 +456,15 @@ async function generate(messages: Json[], tools: Json[], think: boolean, only: P
   }
   for (const provider of only ? [only] : ORDER) {
     if (!env(PROVIDERS[provider].key)) continue;
-    const models = choose(think ? PROVIDERS[provider].think : PROVIDERS[provider].core, await listModels(provider));
-    for (const model of models.slice(0, 2)) {
+    const probed = listCache.get(`work:${provider}`);
+    const available = probed && Date.now() - probed.at < 600_000
+      ? probed.ids
+      : (await listModels(provider)).filter(isChatModel);
+    const models = [...new Set([
+      ...choose(think ? PROVIDERS[provider].think : PROVIDERS[provider].core, available),
+      ...available,
+    ])];
+    for (const model of models.slice(0, 3)) {
       if (preferred && preferred.provider === provider && preferred.id === model) continue;
       const hit = await tryOne(provider, model);
       if (hit) return hit;
@@ -981,10 +1037,11 @@ async function diagnostics(req: Request, ctx: Ctx): Promise<Response> {
   await limit(ctx, 'diagnostics', 6);
   const providers = Object.fromEntries(await Promise.all(ORDER.map(async (p) => {
     const configured = Boolean(env(PROVIDERS[p].key));
-    const ids = configured ? await listModels(p) : [];
+    const ids = configured ? await workingIds(p) : [];
+    const catalog = configured ? await listModels(p) : [];
     return [p, {
-      configured, reachable: ids.length > 0,
-      core: PROVIDERS[p].core.filter((m) => ids.includes(m)), think: PROVIDERS[p].think.filter((m) => ids.includes(m)),
+      configured, reachable: ids.length > 0 || catalog.length > 0,
+      working: ids, core: PROVIDERS[p].core.filter((m) => ids.includes(m)), think: PROVIDERS[p].think.filter((m) => ids.includes(m)),
     }];
   })));
   const liveIds = await listLiveModels();
@@ -999,18 +1056,17 @@ async function models(req: Request, ctx: Ctx): Promise<Response> {
   await limit(ctx, 'models', 20);
   const providers = await Promise.all(ORDER.map(async (p) => {
     const configured = Boolean(env(PROVIDERS[p].key));
-    const ids = configured ? await listModels(p) : [];
-    const preferred = [...PROVIDERS[p].core, ...PROVIDERS[p].think];
+    const preferred = [...new Set([...PROVIDERS[p].core, ...PROVIDERS[p].think])];
     const think = new Set(PROVIDERS[p].think);
-    const listed = ids.length ? [...preferred.filter((id) => ids.includes(id)), ...ids.filter((id) => !preferred.includes(id))] : preferred;
-    const unique = [...new Set(listed)].slice(0, 48);
+    const working = configured ? await workingIds(p) : [];
+    const listed = configured ? working : preferred.filter(isChatModel);
     return {
-      id: p, label: PROVIDER_LABEL[p], configured, reachable: ids.length > 0,
-      models: unique.map((id) => ({
-        id, label: id.replace(/[:/]/g, ' · '),
+      id: p, label: PROVIDER_LABEL[p], configured, reachable: working.length > 0,
+      models: listed.map((id) => ({
+        id, label: modelLabel(id),
         free: p === 'opencode' || id.includes('free') || id.endsWith(':free'),
         think: think.has(id),
-        verified: ids.includes(id),
+        verified: configured && working.includes(id),
       })),
     };
   }));

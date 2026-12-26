@@ -51,7 +51,12 @@ export default function Voice({ language, setLanguage, conversationId, agentId, 
       </div>
       <Orb state={error ? 'closed' : state} energy={energy} />
       <p className="state" role="status">{error || (muted && state === 'listening' ? 'Microphone off' : LABEL[state])}</p>
-      <div className="captions" ref={words}>{caption.user && <p>{caption.user}</p>}{caption.muxi && <p className="muxi">{caption.muxi}</p>}</div>
+      <div className="captions" ref={words}>
+        {(state === 'connecting' || state === 'reconnecting') && !caption.user && !caption.muxi && (
+          <div className="skel-stack" aria-busy="true" aria-label="Connecting"><i className="skel med" /><i className="skel short" /></div>
+        )}
+        {caption.user && <p>{caption.user}</p>}{caption.muxi && <p className="muxi">{caption.muxi}</p>}
+      </div>
       <div className="row">
         {error ? <button className="primary" onClick={() => start(language)}>Try again</button>
           : <button className="round" aria-label={muted ? 'Turn microphone on' : 'Turn microphone off'} aria-pressed={muted} onClick={() => { if (!session.current) return; session.current.muted = !muted; setMuted(!muted); }}>{muted ? <MicOff /> : <Mic />}</button>}
