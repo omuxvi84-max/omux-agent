@@ -125,6 +125,14 @@ describe('edge function controls', () => {
     expect(composer).toContain('peekModels()');
   });
 
+  it('rejects oversized gateway bodies and times out live token requests', () => {
+    expect(gateway).toContain('async function readJson');
+    expect(gateway).toContain('readJson(req, 120_000)');
+    expect(gateway).toContain('readJson(req, 8_000)');
+    expect(clientApi).toContain("path === 'live' ? 20_000");
+    expect(clientApi).toContain('export async function accessToken');
+  });
+
   it('connects every client gateway call to a muxi route', () => {
     const calls = [...clientApi.matchAll(/gateway\('([^']+)', '([A-Z]+)'/g)];
     expect(calls.map(([, path, method]) => `${method} ${path}`)).toEqual([

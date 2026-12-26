@@ -300,6 +300,11 @@ function log(level: 'info' | 'warn' | 'error', event: string, detail = '') {
 }
 const isUuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
 const clip = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
+async function readJson(req: Request, maxBytes: number): Promise<Json> {
+  const len = Number(req.headers.get('content-length') ?? 0);
+  if (len > maxBytes) throw new HttpError(413, 'That request is too large');
+  return await req.json().catch(() => { throw new HttpError(400, 'Invalid request'); });
+}
 
 /* ---------- Supabase, always as the calling user so RLS applies ---------- */
 
@@ -1115,7 +1120,7 @@ async function runTool(ctx: Ctx, name: string, raw: string, sources: Source[], v
 /* ---------- Routes ---------- */
 
 async function chat(req: Request, ctx: Ctx): Promise<Response> {
-  const body: Json = await req.json().catch(() => { throw new HttpError(400, 'Invalid request'); });
+  const body = await readJson(req, 120_000);
   const content = clip(body.content, 32_000);
   const attachments = (Array.isArray(body.attachments) ? body.attachments : []).filter((a: Json) => isUuid(a?.id)).slice(0, 5)
     .map((a: Json) => ({ id: a.id, name: clip(a.name, 255), type: clip(a.type, 100) }));
@@ -1303,7 +1308,7 @@ async function live(req: Request, ctx: Ctx): Promise<Response> {
   const key = env('GEMINI_API_KEY');
   if (!key) throw new HttpError(503, 'Live voice is not configured');
   await limit(ctx, 'live', 10);
-  const body: Json = await req.json().catch(() => ({}));
+  const body: Json = await readJson(req, 8_000).catch((e) => { if (e instanceof HttpError && e.status === 413) throw e; return {} as Json; });
   const prefs = await preferences(ctx);
   let system = await systemPrompt(ctx, prefs, isUuid(body.agentId) ? body.agentId : null, clip(body.timezone, 60) || 'UTC');
   system += '\nThis is a spoken conversation. Keep answers short and natural, without lists or markdown. Stay one step ahead. Decide; do not stall.';
@@ -1457,7 +1462,7 @@ async function exportAccount(req: Request, ctx: Ctx): Promise<Response> {
 }
 
 async function deleteAccount(req: Request, ctx: Ctx): Promise<Response> {
-  const body: Json = await req.json().catch(() => ({}));
+  const body = await readJson(req, 4_000);
   if (body.confirm !== 'DELETE') throw new HttpError(400, 'Confirmation required');
   await limit(ctx, 'account_delete', 3);
   // A stolen session alone must not be enough to erase an account.

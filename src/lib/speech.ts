@@ -1,6 +1,6 @@
 import { TextToSpeech } from '@capacitor-community/text-to-speech';
+import { accessToken } from './api';
 import { DEFAULT_VOICE, SPEECH_URL, SUPABASE_ANON_KEY } from './config';
-import { supabase } from './supabase';
 
 const FIRST = 140; // short, so the voice starts soon
 const REST = 260;
@@ -76,11 +76,10 @@ function timed(ms: number): AbortSignal {
 }
 
 async function fetchSpeech(text: string, voice: string, rate: number, signal: AbortSignal): Promise<ArrayBuffer> {
-  const { data } = await supabase.auth.getSession();
-  if (!data.session) throw new Error('signed out');
+  const token = await accessToken();
   const res = await fetch(SPEECH_URL, {
-    method: 'POST', signal: together([signal, timed(30_000)]), body: JSON.stringify({ text, voice, rate }),
-    headers: { Authorization: `Bearer ${data.session.access_token}`, apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+    method: 'POST', signal: together([signal, timed(20_000)]), body: JSON.stringify({ text, voice, rate }),
+    headers: { Authorization: `Bearer ${token}`, apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
   });
   if (!res.ok) throw new Error(`speech returned ${res.status}`);
   return res.arrayBuffer();
