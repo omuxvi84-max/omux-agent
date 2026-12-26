@@ -37,4 +37,6 @@ The app uses the hosted backend by default. To work on the gateway, copy `.env.e
 | `npm run preview` | Serve the production build on port 4173 |
 | `npm run test:ui` | The built app in Chrome against the real backend (`npm run preview` first) |
 
+Public web: [https://omuxvi84-max.github.io/omux-agent/](https://omuxvi84-max.github.io/omux-agent/). Redeploy from **Actions → Deploy web to GitHub Pages**.
+
 Release APK and signing: [docs/ANDROID.md](docs/ANDROID.md). Security: [docs/SECURITY.md](docs/SECURITY.md).

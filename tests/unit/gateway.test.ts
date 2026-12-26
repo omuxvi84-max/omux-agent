@@ -252,6 +252,9 @@ describe('security controls', () => {
     expect(blocked.status).toBe(403);
     const native = await handler(new Request('https://x/functions/v1/muxi/health', { headers: { origin: 'https://localhost' } }));
     expect(native.headers.get('Access-Control-Allow-Origin')).toBe('https://localhost');
+    const pages = await handler(new Request('https://x/functions/v1/muxi/health', { headers: { origin: 'https://omuxvi84-max.github.io' } }));
+    expect(pages.status).toBe(200);
+    expect(pages.headers.get('Access-Control-Allow-Origin')).toBe('https://omuxvi84-max.github.io');
   });
 
   it('exports the signed-in user data with short-lived file links', async () => {
